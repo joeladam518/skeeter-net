@@ -1,6 +1,6 @@
 # AGENTS.md
 
-A Mosquitto 2.0 broker plugin, written in Rust, that lets a web app manage the broker's logins and ACLs. It checks
+skeeter-net is a Mosquitto 2.0 broker plugin, written in Rust, that lets a web app manage the broker's logins and ACLs. It checks
 password logins against the app's `mqtt_credentials` table, checks browser token logins (HS256 JWTs) against a secret
 the app writes to a file, enforces each login's ACL, and kicks clients the app has revoked.
 
@@ -26,8 +26,9 @@ The spec's "shared contract" (the table and grants, the ACL rule JSON, the token
 header and claims) is also implemented by the issuing app. This repo can't change it alone (the `change-contract`
 skill).
 
-Fixed names: the crate `mosquitto-auth`, the library `libmosquitto_auth.so`, and release assets
-`mosquitto-auth-<version>-ubuntu<release>-<arch>.so` plus `SHA256SUMS`. A repo or crate rename changes all of them.
+The repo is `skeeter-net`. The crate and library keep descriptive names, and install scripts depend on them: the crate
+`mosquitto-auth`, the library `libmosquitto_auth.so`, and release assets
+`mosquitto-auth-<version>-ubuntu<release>-<arch>.so` plus `SHA256SUMS`. Renaming any of them is the maintainer's call.
 
 ## Commands
 
