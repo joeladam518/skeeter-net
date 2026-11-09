@@ -15,6 +15,8 @@ messages, and these agent files) must be safe to publish. The `public-repo` rule
 - No names, paths or contents of other repos, private or not, beyond a public link the maintainer has approved.
 - Private context goes in git-ignored `AGENTS.local.md`. Read it when it exists. Never copy from it into a committed
   file.
+- `docs/mvp/` holds the maintainer's private, git-ignored study notes. The rules, skills and reviewers don't apply
+  inside it. Anything copied from it into a committed file must meet them.
 
 ## The spec
 

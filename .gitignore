@@ -65,3 +65,6 @@ Temporary Items
 AGENTS.local.md
 CLAUDE.local.md
 .claude/settings.local.json
+
+# The maintainer's private study notes. Never commit.
+docs/mvp/

@@ -22,4 +22,9 @@ tests, fixtures, docs, workflow files, agent files and commit messages.
 - A default value from the spec that names a real deployment gets flagged to the maintainer, not committed.
 - When unsure whether something is private, leave it out and ask.
 
+## Not covered
+
+`docs/mvp/` is the maintainer's git-ignored study notes. These rules don't apply inside it. Anything copied from it
+into a committed file must meet them.
+
 Before finishing, run the `public-safety-reviewer` agent on the change.

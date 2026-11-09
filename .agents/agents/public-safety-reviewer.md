@@ -13,6 +13,9 @@ Review the range you're given. With no range, use `git diff HEAD` plus untracked
 ignored. Check every added or changed line in every file type: code, comments, tests, fixtures, SQL, confs, workflows,
 docs and agent files. Also check new file and folder names.
 
+Skip `docs/mvp/`. It holds the maintainer's private study notes and is never committed. Only confirm it's still
+git-ignored (`git check-ignore docs/mvp/`) and that nothing under it is staged.
+
 Read `.agents/rules/public-repo.md` first. If `AGENTS.local.md` exists, read it too, so you know which names and
 details are private. Never quote its private values in your report: describe them ("the maintainer's domain", "the
 website repo's name").
