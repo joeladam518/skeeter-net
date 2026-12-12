@@ -1,5 +1,7 @@
 //! A Mosquitto 2.0 plugin that checks logins and ACLs against a web app's credentials.
 
+mod ffi;
+
 use std::ffi::{c_int, c_void};
 
 /// Tell the broker which plugin API versions we speak. We only speak v5.
@@ -13,7 +15,7 @@ pub unsafe extern "C" fn mosquitto_plugin_version(count: c_int, versions: *const
         return -1;
     }
     // SAFETY: not null, count > 0, and the broker promises `count` valid ints.
-    let versions = unsafe { std::slice::from_raw_parts(versions, count as usize) };
+    let versions = unsafe { ffi::cstr::slice(versions, count) };
     if versions.contains(&5) { 5 } else { -1 }
 }
 
