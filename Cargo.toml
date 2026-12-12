@@ -1,0 +1,15 @@
+[package]
+name = "mosquitto-auth"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"   # jsonwebtoken 11 and sha2 0.11 need it
+publish = false
+description = "Mosquitto 2.0 plugin: logins and ACLs managed by a web app"
+
+[lib]
+name = "mosquitto_auth"
+crate-type = ["cdylib"]
+
+[dependencies]
+
+[build-dependencies]

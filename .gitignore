@@ -69,3 +69,8 @@ CLAUDE.local.md
 # The maintainer's private study notes. Never commit.
 docs/mvp/
 /scratch/
+
+
+# Added by cargo
+
+/target

@@ -1,0 +1,26 @@
+{
+  // Open the repo inside the Ubuntu dev image so editors see the
+  // Mosquitto 2.0 headers in /usr/include, not the host's.
+  "name": "skeeter-net dev",
+  "build": {
+    "dockerfile": "../docker/dev/Dockerfile",
+    "context": "../docker/dev",
+    "args": {
+      "UBUNTU": "24.04"
+    }
+  },
+  "workspaceMount": "source=${localWorkspaceFolder},target=/work,type=bind",
+  "workspaceFolder": "/work",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "rust-lang.rust-analyzer",
+        "ms-vscode.cpptools"
+      ],
+      "settings": {
+        "C_Cpp.default.compilerPath": "/usr/bin/gcc",
+        "C_Cpp.default.cStandard": "c11"
+      }
+    }
+  }
+}
