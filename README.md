@@ -175,6 +175,37 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
+### Dev container
+
+The `.so` targets Linux, so build, test and run the broker in the Ubuntu dev container. It has Rust, `mosquitto` and
+the Mosquitto headers. Run these from the repo root.
+
+1. Build the image once, and again after `docker/dev/Dockerfile` changes:
+
+   ```bash
+   docker build -t skeeter-dev docker/dev
+   ```
+
+2. Open a shell in it:
+
+   ```bash
+   docker run --rm -it --name skeeter \
+     -v "$PWD":/work -v skeeter-cargo:/root/.cargo/registry \
+     skeeter-dev bash
+   ```
+
+3. Open a second shell in the same container, for example to run a client next to the broker:
+
+   ```bash
+   docker exec -it skeeter bash
+   ```
+
+- **The repo is mounted at `/work`.** Anything outside it is lost when the shell exits (`--rm`).
+- **Build output goes to `target/linux/`**, apart from the host's `target/`.
+- **`skeeter-cargo`** is a volume that caches downloaded crates between runs.
+- **"The container name is already in use"** means one is still running. Use `docker exec`, or remove it with
+  `docker rm -f skeeter`.
+
 Integration tests will run in docker compose against MariaDB, MySQL and PostgreSQL, with a real Mosquitto broker
 loading the built plugin.
 
