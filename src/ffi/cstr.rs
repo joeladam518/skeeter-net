@@ -6,13 +6,13 @@ use std::ffi::c_int;
 ///
 /// # Safety
 ///
-/// If `p` is non-null and `n > 0`, `p` points to `n` valid, initialized `T`s that live for `'a`.
-pub(crate) unsafe fn slice<'a, T>(ptr: *const T, len: c_int) -> &'a [T] {
+/// If `ptr` is non-null and `len > 0`, `ptr` points to `len` valid, initialized `T`s that live for `'a`.
+pub(super) unsafe fn slice<'a, T>(ptr: *const T, len: c_int) -> &'a [T] {
     if ptr.is_null() || len <= 0 {
         return &[];
     }
 
-    // SAFETY: checked non-null and n > 0. The caller promises the rest.
+    // SAFETY: checked non-null and len > 0. The caller promises the rest.
     unsafe { std::slice::from_raw_parts(ptr, len as usize) }
 }
 
