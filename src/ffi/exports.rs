@@ -1,7 +1,8 @@
 //! The three functions the broker looks up by name when it loads the plugin.
 
-use super::bindings::{MOSQ_ERR_INVAL, MOSQ_ERR_SUCCESS, mosquitto_opt, mosquitto_plugin_id_t};
+use super::bindings::{MOSQ_ERR_INVAL, MOSQ_ERR_SUCCESS, MOSQ_ERR_UNKNOWN, mosquitto_opt, mosquitto_plugin_id_t};
 use super::cstr::{opt_str, slice};
+use super::guard::guard;
 use std::ffi::{c_int, c_void};
 
 /// Tell the broker which plugin API versions we speak. We only speak v5.
@@ -11,9 +12,11 @@ use std::ffi::{c_int, c_void};
 /// `versions` is null or points to `count` valid ints.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mosquitto_plugin_version(count: c_int, versions: *const c_int) -> c_int {
-    // SAFETY: the broker passes null or an array of `count` ints. `slice` handles null and count <= 0.
-    let versions = unsafe { slice(versions, count) };
-    if versions.contains(&5) { 5 } else { -1 }
+    guard(-1, || {
+        // SAFETY: the broker passes null or an array of `count` ints. `slice` handles null and count <= 0.
+        let versions = unsafe { slice(versions, count) };
+        if versions.contains(&5) { 5 } else { -1 }
+    })
 }
 
 /// Called once when the broker loads the plugin.
@@ -28,14 +31,16 @@ pub unsafe extern "C" fn mosquitto_plugin_init(
     options: *mut mosquitto_opt,
     option_count: c_int,
 ) -> c_int {
-    // SAFETY: the broker passes `option_count` options that live until cleanup.
-    let options = unsafe { slice(options, option_count) };
+    guard(MOSQ_ERR_UNKNOWN, || {
+        // SAFETY: the broker passes `option_count` options that live until cleanup.
+        let options = unsafe { slice(options, option_count) };
 
-    let Ok(_pairs) = read_options(options) else {
-        return MOSQ_ERR_INVAL;
-    };
+        let Ok(_pairs) = read_options(options) else {
+            return MOSQ_ERR_INVAL;
+        };
 
-    MOSQ_ERR_SUCCESS
+        MOSQ_ERR_SUCCESS
+    })
 }
 
 /// Called once when the broker shuts down.
@@ -49,7 +54,7 @@ pub unsafe extern "C" fn mosquitto_plugin_cleanup(
     _options: *mut mosquitto_opt,
     _option_count: c_int,
 ) -> c_int {
-    MOSQ_ERR_SUCCESS
+    guard(MOSQ_ERR_UNKNOWN, || MOSQ_ERR_SUCCESS)
 }
 
 /// Copy the broker's `plugin_opt_*` options into owned Rust strings.
