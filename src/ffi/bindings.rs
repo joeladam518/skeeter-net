@@ -88,8 +88,7 @@ pub struct mosquitto_evt_reload {
 }
 
 /// Every callback has this signature. `None` is a null function pointer.
-pub type MOSQ_FUNC_generic_callback =
-    Option<unsafe extern "C" fn(c_int, *mut c_void, *mut c_void) -> c_int>;
+pub type MOSQ_FUNC_generic_callback = Option<unsafe extern "C" fn(c_int, *mut c_void, *mut c_void) -> c_int>;
 
 // ---- Constants, with the same types bindgen will give them ----
 
