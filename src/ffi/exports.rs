@@ -1,9 +1,32 @@
 //! The three functions the broker looks up by name when it loads the plugin.
 
-use super::bindings::{MOSQ_ERR_INVAL, MOSQ_ERR_SUCCESS, MOSQ_ERR_UNKNOWN, mosquitto_opt, mosquitto_plugin_id_t};
+use std::ffi::{c_int, c_void};
+use std::ptr;
+use std::sync::Mutex;
+
+use super::bindings::*;
 use super::cstr::{opt_str, slice};
 use super::guard::guard;
-use std::ffi::{c_int, c_void};
+
+/// Everything the plugin keeps between callbacks. The broker holds a pointer to it.
+struct Handle {
+    pid: *mut mosquitto_plugin_id_t,
+    state: Mutex<State>,
+}
+
+/// Placeholder state for now: counts login attempts.
+#[derive(Default)]
+struct State {
+    attempts: u64,
+}
+
+/// # Safety
+///
+/// `userdata` is null or the pointer `mosquitto_plugin_init` stored, and cleanup hasn't run.
+unsafe fn handle<'a>(userdata: *mut c_void) -> Option<&'a Handle> {
+    // SAFETY: the caller's promise. `as_ref` turns null into None.
+    unsafe { (userdata as *const Handle).as_ref() }
+}
 
 /// Tell the broker which plugin API versions we speak. We only speak v5.
 ///
@@ -23,23 +46,41 @@ pub unsafe extern "C" fn mosquitto_plugin_version(count: c_int, versions: *const
 ///
 /// # Safety
 ///
-/// Called by the broker only.
+/// Called by the broker only, once, with its plugin id and a place to store our userdata.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mosquitto_plugin_init(
-    _identifier: *mut mosquitto_plugin_id_t,
-    _userdata: *mut *mut c_void,
+    identifier: *mut mosquitto_plugin_id_t,
+    userdata: *mut *mut c_void,
     options: *mut mosquitto_opt,
     option_count: c_int,
 ) -> c_int {
     guard(MOSQ_ERR_UNKNOWN, || {
+        if identifier.is_null() || userdata.is_null() {
+            return MOSQ_ERR_INVAL;
+        }
         // SAFETY: the broker passes `option_count` options that live until cleanup.
         let options = unsafe { slice(options, option_count) };
-
         let Ok(_pairs) = read_options(options) else {
             return MOSQ_ERR_INVAL;
         };
+        let handle = Handle {
+            pid: identifier,
+            state: Mutex::new(State::default()),
+        };
+        let raw = Box::into_raw(Box::new(handle));
+        // SAFETY: checked non-null above. The broker hands this back to cleanup.
+        unsafe { *userdata = raw.cast() };
 
-        MOSQ_ERR_SUCCESS
+        // SAFETY: a valid id, a callback with the generic signature, and userdata that lives until cleanup.
+        unsafe {
+            mosquitto_callback_register(
+                identifier,
+                MOSQ_EVT_BASIC_AUTH as c_int,
+                Some(on_basic_auth),
+                ptr::null(),
+                raw.cast(),
+            )
+        }
     })
 }
 
@@ -50,11 +91,50 @@ pub unsafe extern "C" fn mosquitto_plugin_init(
 /// Called by the broker only.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mosquitto_plugin_cleanup(
-    _userdata: *mut c_void,
+    userdata: *mut c_void,
     _options: *mut mosquitto_opt,
     _option_count: c_int,
 ) -> c_int {
-    guard(MOSQ_ERR_UNKNOWN, || MOSQ_ERR_SUCCESS)
+    guard(MOSQ_ERR_UNKNOWN, || {
+        if userdata.is_null() {
+            return MOSQ_ERR_SUCCESS;
+        }
+        // SAFETY: init made this with Box::into_raw, and cleanup runs once.
+        let handle = unsafe { Box::from_raw(userdata as *mut Handle) };
+        // SAFETY: the same id and callback we registered. Unregister before `handle` is freed.
+        unsafe {
+            mosquitto_callback_unregister(
+                handle.pid,
+                MOSQ_EVT_BASIC_AUTH as c_int,
+                Some(on_basic_auth),
+                ptr::null(),
+            )
+        };
+        MOSQ_ERR_SUCCESS
+    })
+}
+
+/// Login check. Denies everyone for now.
+unsafe extern "C" fn on_basic_auth(_event: c_int, event_data: *mut c_void, userdata: *mut c_void) -> c_int {
+    guard(MOSQ_ERR_AUTH, || {
+        // SAFETY: userdata is the Handle we registered in init.
+        let Some(handle) = (unsafe { handle(userdata) }) else {
+            return MOSQ_ERR_AUTH;
+        };
+        let ed = event_data as *const mosquitto_evt_basic_auth;
+        // SAFETY: for MOSQ_EVT_BASIC_AUTH, event_data points to a mosquitto_evt_basic_auth.
+        let Some(ed) = (unsafe { ed.as_ref() }) else {
+            return MOSQ_ERR_AUTH;
+        };
+        // SAFETY: the broker's string, valid for this call.
+        let _username = unsafe { opt_str(ed.username) };
+
+        let Ok(mut state) = handle.state.lock() else {
+            return MOSQ_ERR_AUTH;
+        };
+        state.attempts += 1;
+        MOSQ_ERR_AUTH
+    })
 }
 
 /// Copy the broker's `plugin_opt_*` options into owned Rust strings.
