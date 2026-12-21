@@ -4,3 +4,4 @@ mod bindings;
 mod cstr;
 mod exports;
 mod guard;
+mod log;

@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use super::bindings::*;
 use super::cstr::{opt_str, slice};
 use super::guard::guard;
+use super::log;
 
 /// Everything the plugin keeps between callbacks. The broker holds a pointer to it.
 struct Handle {
@@ -60,9 +61,16 @@ pub unsafe extern "C" fn mosquitto_plugin_init(
         }
         // SAFETY: the broker passes `option_count` options that live until cleanup.
         let options = unsafe { slice(options, option_count) };
-        let Ok(_pairs) = read_options(options) else {
-            return MOSQ_ERR_INVAL;
+        let pairs = match read_options(options) {
+            Ok(pairs) => pairs,
+            Err(error) => {
+                log::error(&format!("not starting: {error}"));
+                return MOSQ_ERR_INVAL;
+            }
         };
+        for (key, _value) in &pairs {
+            log::info(&format!("option {key}"));
+        }
         let handle = Handle {
             pid: identifier,
             state: Mutex::new(State::default()),
@@ -72,7 +80,7 @@ pub unsafe extern "C" fn mosquitto_plugin_init(
         unsafe { *userdata = raw.cast() };
 
         // SAFETY: a valid id, a callback with the generic signature, and userdata that lives until cleanup.
-        unsafe {
+        let return_code = unsafe {
             mosquitto_callback_register(
                 identifier,
                 MOSQ_EVT_BASIC_AUTH as c_int,
@@ -80,7 +88,16 @@ pub unsafe extern "C" fn mosquitto_plugin_init(
                 ptr::null(),
                 raw.cast(),
             )
+        };
+
+        if return_code != MOSQ_ERR_SUCCESS {
+            log::error(&format!("couldn't register the login callback: {return_code}"));
+            return return_code;
         }
+
+        log::info("loaded; denying everyone until auth is built");
+
+        MOSQ_ERR_SUCCESS
     })
 }
 
@@ -110,6 +127,9 @@ pub unsafe extern "C" fn mosquitto_plugin_cleanup(
                 ptr::null(),
             )
         };
+
+        log::info("unloaded");
+
         MOSQ_ERR_SUCCESS
     })
 }
@@ -127,12 +147,17 @@ unsafe extern "C" fn on_basic_auth(_event: c_int, event_data: *mut c_void, userd
             return MOSQ_ERR_AUTH;
         };
         // SAFETY: the broker's string, valid for this call.
-        let _username = unsafe { opt_str(ed.username) };
-
+        let username = unsafe { opt_str(ed.username) };
         let Ok(mut state) = handle.state.lock() else {
+            log::error("state lock poisoned; denying");
             return MOSQ_ERR_AUTH;
         };
         state.attempts += 1;
+        log::info(&format!(
+            "denying login #{} for {}",
+            state.attempts,
+            username.unwrap_or("<none>")
+        ));
         MOSQ_ERR_AUTH
     })
 }
