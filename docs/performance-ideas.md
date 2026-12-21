@@ -23,12 +23,13 @@ The planned design already keeps the database off the hot path:
 The token secret already uses the "copy in memory, check for changes" pattern from idea 2, and it runs fine on the main
 thread:
 
-- Token logins check the JWT against the key in memory. They read no file and touch no database.
-- Once every `revalidate_interval`, the plugin `stat`s the secret file and reads it again only when the mtime or size
-  changed. A new `kid` swaps the key and kicks token clients. A missing file kicks everyone and denies.
+- Token logins check the JWT against the key in memory. They touch no database.
+- Once every `revalidate_interval`, the plugin reads the one-row `mqtt_token_secrets` table. A new `kid` swaps the
+  key and kicks token clients. A missing row kicks everyone and denies. A failed query keeps the key in memory.
 - `exp` is enforced in the ACL check by comparing it with the current time, in memory.
-- It doesn't need a thread because the "did it change?" check is a local `stat` that takes microseconds and practically
-  never hangs. A database query can hang, which is the only reason idea 2 needs a thread.
+- It runs on the main thread, as one primary-key lookup per interval. It can still hang up to the read timeout (about
+  2 seconds) when the database is stuck, the same risk as the credential revalidation in the same tick. Idea 2's
+  thread would cover both.
 
 ## Ideas, smallest first
 

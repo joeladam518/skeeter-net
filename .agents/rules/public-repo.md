@@ -16,7 +16,7 @@ tests, fixtures, docs, workflow files, agent files and commit messages.
 
 ## Instead
 
-- Placeholders: `example.com`, `broker.example.com`, `app_db`, `/etc/mosquitto/...`, `/path/to/token_secret`.
+- Placeholders: `example.com`, `broker.example.com`, `app_db`, `/etc/mosquitto/...`.
 - Behavior from the spec is fine to implement and document. The deployment around it isn't: describe the option, not
   where one site sets it.
 - A default value from the spec that names a real deployment gets flagged to the maintainer, not committed.

@@ -10,12 +10,13 @@ logins and access control. Like a mosquito net, it lets the right clients throug
 - **Password logins** for devices, bridges and command-line clients. Each login is a row in the app's
   `mqtt_credentials` table, with a username, a bcrypt hash and its own ACL.
 - **Token logins** for browsers. The app gives a signed-in user a short-lived JWT (HS256) that carries their ACL. The
-  plugin checks it against a shared secret the app writes to a file, without touching the database.
+  plugin checks it against a shared secret the app stores in its database. The plugin rereads the secret once per
+  revalidation interval, so a token login itself never queries the database.
 - **ACLs** for both kinds of login, checked on every publish and every delivered message, retained messages included.
 - **Revocation.** Disabling a credential, changing its password or deleting it kicks the client within one revalidation
   interval. Rotating the token secret kicks every token client.
 - **Fail closed.** A database error, a missing secret, a malformed ACL or an internal error denies access. The plugin
-  is read-only: it never writes to the database or the secret file.
+  is read-only: it never writes to the database.
 
 The app owns the data and the plugin only reads it, so access is managed entirely from the app.
 
@@ -57,8 +58,6 @@ plugin_opt_db_socket /run/mysqld/mysqld.sock
 plugin_opt_db_name app_db
 plugin_opt_db_user mqtt_plugin
 plugin_opt_db_password_file /etc/mosquitto/secrets/db_password
-plugin_opt_token_secret_source file
-plugin_opt_token_secret_file /path/to/token_secret
 plugin_opt_token_username_prefix token-
 plugin_opt_token_issuer example.com
 plugin_opt_token_audience mqtt
@@ -72,8 +71,6 @@ plugin_opt_defer_unknown false
 | `db_socket` | The socket file for MariaDB/MySQL, or the socket folder for PostgreSQL (`/var/run/postgresql`). Required |
 | `db_name`, `db_user` | The database and the plugin's own database user. Required |
 | `db_password_file` | A file holding the database password, for MariaDB/MySQL. PostgreSQL uses peer auth instead |
-| `token_secret_source` | Where the token secret comes from. `file` for now |
-| `token_secret_file` | The path to the token secret, when the source is `file` |
 | `token_username_prefix` | Usernames starting with this are token logins. Every other username is a password login |
 | `token_issuer`, `token_audience` | The `iss` and `aud` every token must carry |
 | `revalidate_interval` | How often, in seconds, connected clients are rechecked and the secret is reread |

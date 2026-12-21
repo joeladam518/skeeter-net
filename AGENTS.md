@@ -24,7 +24,7 @@ The design spec isn't in this repo yet. It covers behavior, the shared contract,
 public copy lands in `docs/`, `AGENTS.local.md` says where the maintainer keeps it. Read it before any design or code
 change. Without it, ask. Don't work from memory or invent behavior.
 
-The spec's "shared contract" (the table and grants, the ACL rule JSON, the token secret file and `kid`, the token
+The spec's "shared contract" (the table and grants, the ACL rule JSON, the token secret table and `kid`, the token
 header and claims) is also implemented by the issuing app. This repo can't change it alone (the `change-contract`
 skill).
 
@@ -71,7 +71,7 @@ These hold everywhere. The rules in `.agents/rules/` give the details.
   `defer_unknown true`, and an ACL check for a client the plugin has no state for, return `MOSQ_ERR_PLUGIN_DEFER`.
 - **No panics cross FFI.** Every `extern "C"` body runs inside `catch_unwind`.
 - **Callbacks run on the broker's only thread.** Anything slow stalls every client.
-- **Read-only.** The plugin never writes to the database or the secret file.
+- **Read-only.** The plugin never writes to the database.
 - **Never log** a password, a token, a secret or a password hash.
 
 ## Agent files
