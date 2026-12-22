@@ -13,3 +13,4 @@ crate-type = ["cdylib"]
 [dependencies]
 
 [build-dependencies]
+bindgen = "0.73"
