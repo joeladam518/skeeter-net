@@ -1,6 +1,6 @@
 ---
 name: change-contract
-description: Handle a change to the shared contract between the plugin and the web app that issues credentials, meaning the mqtt_credentials columns and grants, the ACL rule JSON, the token secret format, kid or file, or the token header and claims. Use when a task needs any of these to change, or when the code and the spec disagree about them.
+description: Handle a change to the shared contract between the plugin and the web app that issues credentials, meaning the credentials and token secret tables' columns, default names and grants, the ACL rule JSON, the token secret format or kid, or the token header and claims. Use when a task needs any of these to change, or when the code and the spec disagree about them.
 ---
 
 # Change the shared contract

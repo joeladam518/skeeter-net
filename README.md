@@ -8,7 +8,7 @@ logins and access control. Like a mosquito net, it lets the right clients throug
 ## What it does
 
 - **Password logins** for devices, bridges and command-line clients. Each login is a row in the app's
-  `mqtt_credentials` table, with a username, a bcrypt hash and its own ACL.
+  credentials table, with a username, a bcrypt hash and its own ACL.
 - **Token logins** for browsers. The app gives a signed-in user a short-lived JWT (HS256) that carries their ACL. The
   plugin checks it against a shared secret the app stores in its database. The plugin rereads the secret once per
   revalidation interval, so a token login itself never queries the database.
@@ -25,7 +25,7 @@ The app owns the data and the plugin only reads it, so access is managed entirel
 - Mosquitto 2.0 or later, with plugin API v5.
 - Linux. Release builds target Ubuntu 24.04 and 26.04 on x86_64.
 - MariaDB, MySQL 8 or PostgreSQL, reachable over a unix socket.
-- A web app that writes the `mqtt_credentials` table, issues tokens and writes the token secret, following the
+- A web app that creates and writes [two tables](docs/table-contract.md) and issues tokens, following the
   [contract](#the-contract) below.
 
 ## Install
@@ -71,13 +71,15 @@ plugin_opt_defer_unknown false
 | `db_socket` | The socket file for MariaDB/MySQL, or the socket folder for PostgreSQL (`/var/run/postgresql`). Required |
 | `db_name`, `db_user` | The database and the plugin's own database user. Required |
 | `db_password_file` | A file holding the database password, for MariaDB/MySQL. PostgreSQL uses peer auth instead |
+| `db_credentials_table` | The table of password logins. Default `mosquitto_credentials` |
+| `db_token_secrets_table` | The table holding the token secret. Default `mosquitto_token_secrets` |
 | `token_username_prefix` | Usernames starting with this are token logins. Every other username is a password login |
 | `token_issuer`, `token_audience` | The `iss` and `aud` every token must carry |
 | `revalidate_interval` | How often, in seconds, connected clients are rechecked and the secret is reread |
 | `defer_unknown` | When `true`, an unknown username falls through to the next auth method, such as `password_file`. Meant for migrating to the plugin |
 
-A missing required option stops the broker at startup, so a broken config can't run. Defaults are still being settled,
-so set every option explicitly for now.
+A missing required option stops the broker at startup, so a broken config can't run. The other defaults are still
+being settled, so set every option without one listed above.
 
 On reload (`SIGHUP`), the plugin rereads the database password file and checks the token secret right away.
 
@@ -85,25 +87,18 @@ On reload (`SIGHUP`), the plugin rereads the database password file and checks t
 
 The web app writes everything below, and the plugin reads it. Both sides have to agree.
 
-### Credentials table
+### Tables
 
-| Column | Type | Notes |
-|---|---|---|
-| `id` | bigint | |
-| `username` | string, unique | Plaintext. Never starts with the token prefix |
-| `password` | string | A bcrypt hash, as made by PHP's `password_hash` (`$2y$...`) |
-| `acl` | JSON | A list of [ACL rules](#acl-rules) |
-| `enabled` | bool | `false` revokes the credential |
+| Default name | Columns the plugin reads |
+|---|---|
+| `mosquitto_credentials` | `id`, `username`, `password` (bcrypt), `acl` (JSON), `enabled` |
+| `mosquitto_token_secrets` | `id` (always `1`), `secret` |
 
-The plugin connects as its own database user, granted `SELECT` on these five columns only:
+You can use other table names, but not other column names. The plugin connects as its own database user, granted
+`SELECT` on these columns only.
 
-```sql
--- MariaDB / MySQL
-GRANT SELECT (id, username, password, acl, enabled) ON app_db.mqtt_credentials TO 'mqtt_plugin'@'localhost';
-
--- PostgreSQL, with a role named after the broker's OS user so peer auth works
-GRANT SELECT (id, username, password, acl, enabled) ON mqtt_credentials TO mosquitto;
-```
+[The table contract](docs/table-contract.md) has the column types and rules, `CREATE TABLE` and `GRANT` examples for
+each database, and how to change the names.
 
 ### ACL rules
 
@@ -123,11 +118,9 @@ Password credentials store their rules in `acl`, and tokens carry them in an `ac
 
 ### Token secret
 
-- 32 random bytes, base64url-encoded without padding, on one line. The HMAC key is that string as-is. It isn't
-  decoded.
+- 32 random bytes, base64url-encoded without padding. The HMAC key is that string as-is. It isn't decoded.
 - Its `kid` is the first 16 hex characters of the SHA-256 of the string.
-- The app replaces the file atomically (write a temp file, then rename). The broker's user needs read access and
-  nothing more.
+- The app keeps it in the token secret table's one row and replaces it with a single `UPDATE` or upsert.
 - While the secret is missing or empty, the plugin denies every login and every ACL check, password logins included.
 
 ### Tokens

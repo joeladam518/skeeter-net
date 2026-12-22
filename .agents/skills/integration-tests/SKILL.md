@@ -14,8 +14,9 @@ If the suite doesn't exist yet, these are the pieces. Build only what the curren
 
 - Services: `mariadb:11`, `mysql:8`, `postgres:17`, and a Debian or Ubuntu Mosquitto 2.0 broker with the built `.so`
   mounted at `/usr/local/lib/mosquitto/libmosquitto_auth.so`.
-- A seed per database: the `mqtt_credentials` and `mqtt_token_secrets` tables from the spec, the spec's restricted user and column grants, and
-  test rows (enabled, disabled, each ACL shape). Use placeholder names such as `app_db`.
+- A seed per database: the `mosquitto_credentials` and `mosquitto_token_secrets` tables from the spec, the spec's
+  restricted user and column grants, and test rows (enabled, disabled, each ACL shape). Use placeholder names
+  such as `app_db`.
 - A broker conf per `db_driver`, from the spec's configuration example, with a short `revalidate_interval` and
   placeholder paths and issuer.
 - A token secret row the test can update and delete, and tokens signed with it. Throwaway values only.

@@ -17,7 +17,8 @@ The spec's "Tests" section lists the required unit and integration cases. Cover 
   byte-for-byte. Don't regenerate them here. Each is a throwaway test value, marked as fake, and its comment says how it
   was generated without naming any private project.
 - Integration tests run every scenario once per `db_driver` (`mariadb`, `mysql`, `pgsql`), against a schema that mirrors
-  the spec's `mqtt_credentials` table and grants. The plugin connects as its restricted user, never as root.
+  the spec's `mosquitto_credentials` and `mosquitto_token_secrets` tables and grants. The plugin connects as its
+  restricted user, never as root.
 - Test data uses placeholder names (`app_db`, `bridge`, `example.com`), never a real deployment's.
 - Time-based cases (`exp`, tick kicks) use short intervals or an injectable clock. No sleeps longer than a tick or two.
 - The spec's open questions about Mosquitto 2.0.x get answered by a test, not by reading. Record each answer in the

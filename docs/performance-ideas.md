@@ -24,7 +24,7 @@ The token secret already uses the "copy in memory, check for changes" pattern fr
 thread:
 
 - Token logins check the JWT against the key in memory. They touch no database.
-- Once every `revalidate_interval`, the plugin reads the one-row `mqtt_token_secrets` table. A new `kid` swaps the
+- Once every `revalidate_interval`, the plugin reads the one-row `mosquitto_token_secrets` table. A new `kid` swaps the
   key and kicks token clients. A missing row kicks everyone and denies. A failed query keeps the key in memory.
 - `exp` is enforced in the ACL check by comparing it with the current time, in memory.
 - It runs on the main thread, as one primary-key lookup per interval. It can still hang up to the read timeout (about
