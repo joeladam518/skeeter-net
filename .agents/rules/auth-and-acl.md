@@ -13,7 +13,7 @@ are easy to get wrong. When code and spec disagree, the spec wins, or ask the ma
 
 | Situation | Return |
 |---|---|
-| No token secret (missing, empty, unreadable) | Deny every login and every ACL check. Never defer |
+| No token secret (no row, or an empty one) | Deny every login and every ACL check. Never defer |
 | Token login (username starts with `token_username_prefix`) | Valid, or `MOSQ_ERR_AUTH`. Never defer, never touch the DB |
 | Password login, row not found | `MOSQ_ERR_PLUGIN_DEFER` only when `defer_unknown` is `true`, else `MOSQ_ERR_AUTH` |
 | Password login, row disabled or bcrypt fails | `MOSQ_ERR_AUTH`. Never defer, or a same-named `password_file` entry gets in |
@@ -45,6 +45,7 @@ are easy to get wrong. When code and spec disagree, the spec wins, or ask the ma
 - The bcrypt cache key is (username, sha256(password), stored hash). Never key on the password itself, and never cache
   a failure.
 - Tick work runs every `revalidate_interval` seconds, not every tick.
-- A missing secret kicks every known client. A changed `kid` kicks token clients. A gone, disabled or re-hashed row
+- A missing secret kicks every known client. A changed `kid` kicks token clients. An error reading the secret keeps
+  the one in memory (at startup there's none, so that's still "no secret"). A gone, disabled or re-hashed row
   kicks that password client, otherwise its ACL refreshes from the row.
 - Log a "secret present"/"secret missing" change once, not every tick.
