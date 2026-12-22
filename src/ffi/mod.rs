@@ -4,4 +4,6 @@ mod bindings;
 mod cstr;
 mod exports;
 mod guard;
+#[cfg(test)]
+mod layout_tests;
 mod log;
