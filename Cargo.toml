@@ -11,6 +11,7 @@ name = "mosquitto_auth"
 crate-type = ["cdylib"]
 
 [dependencies]
+thiserror = "2"
 
 [build-dependencies]
 bindgen = "0.73"
