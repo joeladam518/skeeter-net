@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "Unit and integration test conventions, fixtures and placeholder data."
+globs: "**/tests/**, **/fixtures/**, **/docker/**, **/compose*.yml, **/compose*.yaml, **/docker-compose*.yml"
 paths:
   - "tests/**"
   - "**/fixtures/**"

@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "Safety rules for the code the broker calls into."
+globs: "**/src/**, **/build.rs"
 paths:
   - "src/**"
   - "build.rs"

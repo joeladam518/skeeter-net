@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "Source-of-truth conventions for AGENTS.md, CLAUDE.md, .agents/ and .claude/."
+globs: "**/AGENTS.md, **/CLAUDE.md, **/.agents/**, **/.claude/**"
 paths:
   - "AGENTS.md"
   - "CLAUDE.md"
@@ -16,6 +19,9 @@ paths:
   lives, deployment facts) goes only in git-ignored `AGENTS.local.md`.
 - Keep `.agents/` and `AGENTS.md` agent-agnostic. A skill's frontmatter is `name` and `description`. Claude-only
   settings go in `.claude/settings.json`.
+- Every rule needs both headers: `trigger`, `description` and `globs` for Antigravity, and `paths` for Claude Code.
+  Antigravity silently drops a rule with no `trigger`. Keep `globs` and `paths` on the same files. A rule that always
+  applies uses `trigger: always_on`, with no `globs` or `paths`.
 - Every line in `AGENTS.md` loads in every session. Tighten before you add.
 - A rule says what to always or never do, with the shortest reason. A procedure is a skill. Design belongs in the spec,
   linked, not copied.

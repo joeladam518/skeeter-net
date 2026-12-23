@@ -1,3 +1,8 @@
+---
+trigger: always_on
+description: "What must never be committed to this repo, which will be public."
+---
+
 # Public repo
 
 This repo will be open source. Write every committed file as if it's already public. That covers code, comments,

@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "Conventions for the credential stores, their SQL and the test schemas."
+globs: "**/src/**/store*, **/src/**/store/**, **/src/**/db*, **/src/**/db/**, **/tests/**/*.sql, **/tests/**/schema*"
 paths:
   - "src/**/store*"
   - "src/**/store/**"

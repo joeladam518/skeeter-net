@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "Limits on crates and on what the release library may link to."
+globs: "**/Cargo.toml, **/Cargo.lock, **/build.rs, **/.cargo/**"
 paths:
   - "Cargo.toml"
   - "Cargo.lock"

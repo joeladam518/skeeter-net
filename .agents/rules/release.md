@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "CI and release asset conventions."
+globs: "**/.github/**"
 paths:
   - ".github/**"
 ---

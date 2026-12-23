@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "How login, token and ACL decisions are made, and the cases that are easy to get wrong."
+globs: "**/src/**, **/tests/**"
 paths:
   - "src/**"
   - "tests/**"
