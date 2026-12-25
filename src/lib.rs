@@ -5,4 +5,5 @@
 #![allow(dead_code)]
 
 mod config;
+mod decision;
 mod ffi;
