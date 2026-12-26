@@ -17,6 +17,28 @@ pub(crate) struct Rule {
     pub access: Access,
 }
 
+/// What the client is trying to do. Mirrors `MOSQ_ACL_*`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Op {
+    Read,
+    Write,
+    Subscribe,
+    Unsubscribe,
+}
+
+impl Op {
+    /// From the broker's `access` value. Anything unexpected is `None`, which denies.
+    pub(crate) fn from_access(access: i32) -> Option<Op> {
+        match access {
+            0x01 => Some(Op::Read),
+            0x02 => Some(Op::Write),
+            0x04 => Some(Op::Subscribe),
+            0x08 => Some(Op::Unsubscribe),
+            _ => None,
+        }
+    }
+}
+
 /// Topic filter matching. The broker's `mosquitto_topic_matches_sub` in production, `RustMatcher`
 /// in tests.
 pub(crate) trait TopicMatcher {
@@ -37,6 +59,17 @@ impl Acl {
     /// Parse the `acl` column. Invalid JSON is an error: the caller logs it and uses an empty ACL.
     pub(crate) fn parse(json: &str) -> Result<Acl, serde_json::Error> {
         serde_json::from_str::<Vec<Rule>>(json).map(Acl::from_rules)
+    }
+
+    pub(crate) fn allows(&self, matcher: &dyn TopicMatcher, op: Op, topic: &str) -> bool {
+        let wanted: &[Access] = match op {
+            Op::Subscribe | Op::Unsubscribe => return true, // returns from function
+            Op::Read => &[Access::Read, Access::Readwrite],
+            Op::Write => &[Access::Write, Access::Readwrite],
+        };
+        self.rules
+            .iter()
+            .any(|r| wanted.contains(&r.access) && matcher.matches(&r.pattern, topic))
     }
 }
 
@@ -161,5 +194,44 @@ mod tests {
         assert!(!m.matches("ho#me", "ho#me"));
         assert!(!m.matches("a+b", "a+b"));
         assert!(!m.matches("home/+", "home/#"));
+    }
+
+    #[test]
+    fn each_access_value_grants_what_it_says() {
+        let m = RustMatcher;
+        let a = acl(
+            r#"[{"pattern":"r/#","access":"read"},{"pattern":"w/#","access":"write"},{"pattern":"rw/#","access":"readwrite"}]"#,
+        );
+        assert!(a.allows(&m, Op::Read, "r/1"));
+        assert!(!a.allows(&m, Op::Write, "r/1"));
+        assert!(a.allows(&m, Op::Write, "w/1"));
+        assert!(!a.allows(&m, Op::Read, "w/1"));
+        assert!(a.allows(&m, Op::Read, "rw/1"));
+        assert!(a.allows(&m, Op::Write, "rw/1"));
+        assert!(!a.allows(&m, Op::Read, "other"));
+    }
+
+    #[test]
+    fn subscribe_and_unsubscribe_are_always_allowed() {
+        let empty = Acl::default();
+        assert!(empty.allows(&RustMatcher, Op::Subscribe, "anything/#"));
+        assert!(empty.allows(&RustMatcher, Op::Unsubscribe, "anything/#"));
+    }
+
+    #[test]
+    fn an_empty_list_denies_everything() {
+        let a = acl("[]");
+        assert!(!a.allows(&RustMatcher, Op::Read, "a"));
+        assert!(!a.allows(&RustMatcher, Op::Write, "a"));
+    }
+
+    #[test]
+    fn access_bits_map_to_ops() {
+        assert_eq!(Op::from_access(1), Some(Op::Read));
+        assert_eq!(Op::from_access(2), Some(Op::Write));
+        assert_eq!(Op::from_access(4), Some(Op::Subscribe));
+        assert_eq!(Op::from_access(8), Some(Op::Unsubscribe));
+        assert_eq!(Op::from_access(3), None);
+        assert_eq!(Op::from_access(0), None);
     }
 }
