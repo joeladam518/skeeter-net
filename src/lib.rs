@@ -4,6 +4,7 @@
 // TODO: remove this line once everything is wired in.
 #![allow(dead_code)]
 
+mod acl;
 mod config;
 mod decision;
 mod ffi;
