@@ -10,4 +10,5 @@ mod decision;
 mod ffi;
 mod password;
 mod secret;
+mod store;
 mod token;
