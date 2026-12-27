@@ -8,5 +8,6 @@ mod acl;
 mod config;
 mod decision;
 mod ffi;
+mod password;
 mod secret;
 mod token;

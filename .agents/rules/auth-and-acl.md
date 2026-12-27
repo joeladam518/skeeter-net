@@ -19,7 +19,7 @@ are easy to get wrong. When code and spec disagree, the spec wins, or ask the ma
 | No token secret (no row, or an empty one) | Deny every login and every ACL check. Never defer |
 | Token login (username starts with `token_username_prefix`) | Valid, or `MOSQ_ERR_AUTH`. Never defer, never touch the DB |
 | Password login, row not found | `MOSQ_ERR_PLUGIN_DEFER` only when `defer_unknown` is `true`, else `MOSQ_ERR_AUTH` |
-| Password login, row disabled or bcrypt fails | `MOSQ_ERR_AUTH`. Never defer, or a same-named `password_file` entry gets in |
+| Password login, row disabled or hash mismatch | `MOSQ_ERR_AUTH`. Never defer, or a same-named `password_file` entry gets in |
 | Database error, timeout or bad row | `MOSQ_ERR_AUTH` |
 | ACL check, client has no plugin state | `MOSQ_ERR_PLUGIN_DEFER` |
 | ACL check, token client past `exp` | `MOSQ_ERR_ACL_DENIED` |
@@ -43,10 +43,11 @@ are easy to get wrong. When code and spec disagree, the spec wins, or ask the ma
   with it.
 - No `%u` or `%c` substitution.
 
-## Caching and ticks
+## Password hashes and ticks
 
-- The bcrypt cache key is (username, sha256(password), stored hash). Never key on the password itself, and never cache
-  a failure.
+- Stored password hashes are exactly 64 lowercase hex characters of `sha256(password)` (matching PHP's
+  `hash('sha256', $password)` on an app-generated secret of ≥ 32 random bytes). Reject any malformed, wrong-length or
+  uppercase hash, and compare digests in constant time (`subtle::ConstantTimeEq`). No password cache is needed.
 - Tick work runs every `revalidate_interval` seconds, not every tick.
 - A missing secret kicks every known client. A changed `kid` kicks token clients. An error reading the secret keeps
   the one in memory (at startup there's none, so that's still "no secret"). A gone, disabled or re-hashed row

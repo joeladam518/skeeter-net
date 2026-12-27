@@ -29,7 +29,8 @@ For each path, write down the input and the return value, and compare with the r
   `exp` with 60s leeway, the key used as raw string bytes. A token past `exp` is denied on ACL checks.
 - ACL: unknown `access`, empty list, missing or invalid JSON deny. SUBSCRIBE allows, READ and WRITE check the matching
   access.
-- bcrypt cache: keyed on (username, sha256(password), stored hash), never stores failures, never holds the plaintext.
+- Password verification: stored hash must be exactly 64 lowercase hex chars of `sha256(password)` (anything else denies),
+  compared in constant time (`subtle::ConstantTimeEq`). Never logs passwords or hashes.
 - Ticks: a gone, disabled or re-hashed row kicks the client. A missing secret kicks everyone. A new `kid` kicks token
   clients. Kicks use the right function (by username for tokens, by client id for passwords).
 - SQL binds the username and selects only the granted columns.

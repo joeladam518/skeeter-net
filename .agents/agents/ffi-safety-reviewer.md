@@ -29,7 +29,7 @@ here takes down every client.
 - Every registered callback is unregistered in `cleanup` with the same event and function.
 - Per-client state is keyed by the `struct mosquitto *` pointer and removed on DISCONNECT.
 - `mosquitto_log_printf` always gets a literal `"%s"` format. Nothing logged contains a password, token, secret or hash.
-- No new blocking work in a callback: unbounded loops, DB calls without timeouts, bcrypt outside a cache miss, file reads
+- No new blocking work in a callback: unbounded loops, DB calls without timeouts, slow password KDFs, or file reads
   on every tick instead of on mtime/size change.
 - `unsafe` stays in the FFI layer, and each block has a comment saying why it's sound.
 

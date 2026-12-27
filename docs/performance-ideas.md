@@ -9,12 +9,12 @@ The planned design already keeps the database off the hot path:
 
 | Event | How often | Database work |
 |---|---|---|
-| Password login (CONNECT) | Once per connection | 1 row lookup, plus bcrypt (successes are cached) |
+| Password login (CONNECT) | Once per connection | 1 row lookup, plus constant-time SHA-256 compare |
 | Token login (JWT) | Once per connection | None. The secret is in memory |
 | ACL check | Every publish and delivery | None. It reads the ACL stored in per-client state at login |
 | Tick revalidation | Every `revalidate_interval` (60s) | 1 lookup per connected password client |
 
-- The slow step is bcrypt (about 250ms at cost 12), not the lookup, and it's already cached.
+- Password verification is a single constant-time SHA-256 compare (microseconds), with no cache needed.
 - The plugin targets small deployments, with credentials on the order of 100.
 - So no database query runs per message, and there's little left to speed up.
 
@@ -84,13 +84,13 @@ The issuing app signals the plugin to reload right away, for example through a c
 can publish to. That needs new ACL rules and changes the shared contract (the `change-contract` skill). The app may not
 be able to signal the broker process directly.
 
-### 4. A fast hash for machine credentials
+### 4. A fast hash for machine credentials *(adopted)*
 
-If the issuing app generated random, high-entropy secrets for devices, a SHA-256 hash would be safe for them, and
-checking it takes microseconds instead of bcrypt's 250ms. This changes the `password` column's format, so it's a
-contract change.
+Implemented: the issuing app generates high-entropy random secrets (≥ 32 bytes) and stores 64 lowercase hex chars of
+`sha256(password)`. Verification runs in microseconds with constant-time compare, removing both bcrypt stalls and the
+password cache.
 
 ### Rejected: SQLite instead of the shared database
 
-A lookup in either database takes far less time than bcrypt. SQLite would add a second copy of the data, which needs
-a sync job, can drift, and only works on the same host.
+A lookup in either database takes under a millisecond over a local unix socket. SQLite would add a second copy of the
+data, which needs a sync job, can drift, and only works on the same host.

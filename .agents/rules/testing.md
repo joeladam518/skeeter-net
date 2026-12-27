@@ -16,7 +16,7 @@ paths:
 The spec's "Tests" section lists the required unit and integration cases. Cover each one.
 
 - Unit tests run with plain `cargo test`, with no broker, no database and no network. Keep FFI behind seams so they can.
-- Fixtures that come from the issuing app (a secret and its `kid`, a signed token, a `$2y$12$` bcrypt hash) stay
+- Fixtures that come from the issuing app (a secret and its `kid`, a signed token, a SHA-256 password hash) stay
   byte-for-byte. Don't regenerate them here. Each is a throwaway test value, marked as fake, and its comment says how it
   was generated without naming any private project.
 - Integration tests run every scenario once per `db_driver` (`mariadb`, `mysql`, `pgsql`), against a schema that mirrors

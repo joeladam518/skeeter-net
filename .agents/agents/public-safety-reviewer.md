@@ -31,7 +31,7 @@ website repo's name").
   project names.
 - Text carried over from the private spec or `AGENTS.local.md` that describes a deployment rather than plugin behavior.
 - Option defaults or test data that name a real deployment.
-- Anything that looks like a real secret: high-entropy strings, private keys, bcrypt hashes or JWTs not clearly marked as
+- Anything that looks like a real secret: high-entropy strings, private keys, password hashes or JWTs not clearly marked as
   throwaway test fixtures.
 
 ## Findings

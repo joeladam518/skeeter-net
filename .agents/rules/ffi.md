@@ -31,4 +31,4 @@ every client.
   from the broker executable at load time. Don't link a library for them.
 - Keep `unsafe` in the FFI layer. Auth, ACL, token and store code takes plain Rust types and is testable without a
   broker.
-- No blocking work in a callback beyond the spec's budget: DB timeouts of about 2s, and bcrypt only on a cache miss.
+- No blocking work in a callback beyond the spec's budget: DB timeouts of about 2s, and no slow KDF on the broker thread.

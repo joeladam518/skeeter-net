@@ -8,7 +8,7 @@ logins and access control. Like a mosquito net, it lets the right clients throug
 ## What it does
 
 - **Password logins** for devices, bridges and command-line clients. Each login is a row in the app's
-  credentials table, with a username, a bcrypt hash and its own ACL.
+  credentials table, with a username, a SHA-256 hash of a generated secret and its own ACL.
 - **Token logins** for browsers. The app gives a signed-in user a short-lived JWT (HS256) that carries their ACL. The
   plugin checks it against a shared secret the app stores in its database. The plugin rereads the secret once per
   revalidation interval, so a token login itself never queries the database.
@@ -91,7 +91,7 @@ The web app writes everything below, and the plugin reads it. Both sides have to
 
 | Default name | Columns the plugin reads |
 |---|---|
-| `mosquitto_credentials` | `id`, `username`, `password` (bcrypt), `acl` (JSON), `enabled` |
+| `mosquitto_credentials` | `id`, `username`, `password` (SHA-256 hex), `acl` (JSON), `enabled` |
 | `mosquitto_token_secrets` | `id` (always `1`), `secret` |
 
 You can use other table names, but not other column names. The plugin connects as its own database user, granted

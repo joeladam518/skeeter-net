@@ -18,7 +18,7 @@ The plugin reads two tables that your web app creates and writes. **The names ar
 |---|---|---|
 | `id` | bigint | Must fit a signed 64-bit integer |
 | `username` | string, unique, not null | Plaintext. Never starts with `token_username_prefix` |
-| `password` | string, not null | A bcrypt hash, as made by PHP's `password_hash` (`$2y$...`) |
+| `password` | string, not null | 64 lowercase hex chars of `sha256(password)`, as made by PHP's `hash('sha256', $password)` on an app-generated secret (≥ 32 random bytes) |
 | `acl` | JSON | A list of [ACL rules](../README.md#acl-rules). `NULL`, an empty list or invalid JSON denies everything |
 | `enabled` | bool, not null | `false` revokes the login |
 
