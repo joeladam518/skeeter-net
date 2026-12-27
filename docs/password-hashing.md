@@ -9,6 +9,36 @@ The issuing app generates every credential password from at least 32 random byte
 - **Unbreakable offline:** Guessing 256 random bits is infeasible even against fast SHA-256 (and retains 128 bits of post-quantum security under Grover's algorithm).
 - **Safe for Mosquitto's single thread:** Verification runs in microseconds with zero heap allocation and constant-time comparison (`subtle::ConstantTimeEq`). There are no reconnect stalls, no password cache, and no wrong-password CPU DoS vector.
 
+## CLI testing without typing secrets
+
+Generated secrets are long on purpose—don't type them on the command line (which also leaks them into shell history and `ps`). `mosquitto_pub` and `mosquitto_sub` automatically load default options from `~/.config/mosquitto_pub` and `~/.config/mosquitto_sub` (`$XDG_CONFIG_HOME/...` if set).
+
+1. **Create `~/.config/mosquitto_pub`** with one flag per line (`#` starts a comment):
+
+   ```text
+   -h broker.example.com
+   -p 8883
+   -u cli-user
+   -P <generated-secret>
+   ```
+
+2. **Lock down permissions and share it with `mosquitto_sub`:**
+
+   ```bash
+   chmod 600 ~/.config/mosquitto_pub
+   ln -sf ~/.config/mosquitto_pub ~/.config/mosquitto_sub
+   ```
+
+3. **Run commands without `-u` or `-P`:**
+
+   ```bash
+   mosquitto_sub -t 'sensors/#' -v
+   mosquitto_pub -t 'cmd/test' -m 'hello'
+   ```
+
+- **Override per command:** Any flag passed on the command line overrides the file (e.g., `-h localhost -p 1883`).
+- **Multiple profiles (Mosquitto 2.1+):** Put separate files anywhere private (with `chmod 600`) and pass `-o path/to/profile.conf`, which ignores the default config file.
+
 ## Why complexity rules still need bcrypt
 
 Even with rules like "≥ 10 characters, 1 uppercase, 1 lowercase, 1 number, 1 special character", **human-chosen passwords are never safe with SHA-256**:

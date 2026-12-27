@@ -98,7 +98,8 @@ You can use other table names, but not other column names. The plugin connects a
 `SELECT` on these columns only.
 
 [The table contract](docs/table-contract.md) has the column types and rules, `CREATE TABLE` and `GRANT` examples for
-each database, and how to change the names.
+each database, and how to change the names. For password-hashing details and how to store generated secrets in
+`~/.config/mosquitto_pub` / `~/.config/mosquitto_sub` during CLI testing, see [password hashing](docs/password-hashing.md).
 
 ### ACL rules
 
