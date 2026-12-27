@@ -47,12 +47,23 @@ pub(crate) fn kid_of(secret: &str) -> String {
     hex[..16].to_string()
 }
 
+pub(crate) fn after_read<E>(current: Option<Secret>, read: Result<Option<String>, E>) -> Option<Secret> {
+    match read {
+        Ok(Some(value)) => Secret::from_value(&value),
+        Ok(None) => None,
+        Err(_) => current,
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
 
     /// FAKE test secret, made up for these tests. Not from any real deployment.
     pub(crate) const TEST_SECRET: &str = "not-a-real-secret-only-for-unit-tests-0000";
+
+    /// Any error type works: `after_read` never looks inside it.
+    type Read = Result<Option<String>, &'static str>;
 
     #[test]
     fn kid_is_16_hex_chars_of_sha256() {
@@ -87,5 +98,35 @@ pub(crate) mod tests {
         let kid = fixture["kid"].as_str().unwrap();
         assert_eq!(kid_of(secret), kid);
         assert_eq!(Secret::from_value(secret).unwrap().kid(), kid);
+    }
+
+    fn test_secret() -> Option<Secret> {
+        Secret::from_value(TEST_SECRET)
+    }
+
+    #[test]
+    fn a_row_becomes_the_secret() {
+        let read: Read = Ok(Some(format!("{TEST_SECRET}\n")));
+        assert_eq!(after_read(None, read), test_secret());
+    }
+
+    #[test]
+    fn no_row_or_an_empty_value_is_no_secret() {
+        let none: Read = Ok(None);
+        let empty: Read = Ok(Some("  \n".to_string()));
+        assert_eq!(after_read(test_secret(), none), None);
+        assert_eq!(after_read(test_secret(), empty), None);
+    }
+
+    #[test]
+    fn an_error_keeps_the_current_secret() {
+        let read: Read = Err("connection refused");
+        assert_eq!(after_read(test_secret(), read), test_secret());
+    }
+
+    #[test]
+    fn an_error_at_startup_is_still_no_secret() {
+        let read: Read = Err("connection refused");
+        assert_eq!(after_read(None, read), None);
     }
 }
