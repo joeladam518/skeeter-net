@@ -4,6 +4,8 @@ use thiserror::Error;
 
 #[cfg(test)]
 pub(crate) mod fake;
+#[cfg(feature = "mysql")]
+pub(crate) mod mysql;
 
 /// One `mosquitto_credentials` row: only the granted columns. `Debug` hides the hash.
 #[derive(Clone, PartialEq)]
