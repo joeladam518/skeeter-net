@@ -2,11 +2,16 @@
 
 use std::ffi::{CString, c_int};
 
-use super::bindings::{MOSQ_LOG_ERR, MOSQ_LOG_INFO};
+use super::bindings::{MOSQ_LOG_ERR, MOSQ_LOG_INFO, MOSQ_LOG_WARNING};
 
 /// Log at INFO level.
 pub(crate) fn info(msg: &str) {
     emit(MOSQ_LOG_INFO as c_int, msg);
+}
+
+/// Log at WARNING level.
+pub(crate) fn warning(msg: &str) {
+    emit(MOSQ_LOG_WARNING as c_int, msg);
 }
 
 /// Log at ERR level.

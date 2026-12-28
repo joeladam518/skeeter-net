@@ -5,9 +5,12 @@ use std::collections::HashMap;
 use crate::acl::{Acl, TopicMatcher};
 use crate::clock::Clock;
 use crate::config::Config;
+use crate::decision::Decision;
 use crate::ffi::log;
+use crate::password;
 use crate::secret::{self, Secret};
 use crate::store::CredentialStore;
+use crate::token;
 
 /// Which connection. The broker's `struct mosquitto *`, as a number. Never the client id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -90,9 +93,96 @@ impl Plugin {
         }
     }
 
+    /// A CONNECT with a username and password. The spec's login table, top to bottom.
+    pub(crate) fn basic_auth(&mut self, login: Login<'_>) -> Decision {
+        // A connection that logs in again starts from nothing.
+        self.clients.remove(&login.key);
+
+        let Some(secret) = &self.secret else {
+            log::info("denying login: no token secret");
+            return Decision::Deny;
+        };
+        let (Some(username), Some(password)) = (login.username, login.password) else {
+            return Decision::Deny;
+        };
+
+        if username.starts_with(&self.config.token_username_prefix) {
+            let verified = token::verify(
+                password,
+                username,
+                secret,
+                &self.config.token_issuer,
+                &self.config.token_audience,
+            );
+            return match verified {
+                Ok(t) => {
+                    let kind = Kind::Token { exp: t.exp, iat: t.iat };
+                    self.remember(login.key, login.client_id, username, t.acl, kind);
+                    Decision::Allow
+                }
+                Err(e) => {
+                    log::info(&format!("denying token login for {username}: {e}"));
+                    Decision::Deny
+                }
+            };
+        }
+
+        let row = match self.store.find_credential(username) {
+            Ok(Some(row)) => row,
+            Ok(None) if self.config.defer_unknown => return Decision::Defer,
+            Ok(None) => {
+                log::info(&format!("denying login for {username}: no such credential"));
+                return Decision::Deny;
+            }
+            Err(e) => {
+                log::error(&format!("denying login for {username}: {e}"));
+                return Decision::Deny;
+            }
+        };
+        if !row.enabled {
+            log::info(&format!("denying login for {username}: credential disabled"));
+            return Decision::Deny;
+        }
+        if !password::verify(password, &row.password_hash) {
+            log::info(&format!("denying login for {username}: wrong password"));
+            return Decision::Deny;
+        }
+        let acl = parse_acl(username, row.acl_json.as_deref());
+        let kind = Kind::Password {
+            credential_id: row.id,
+            password_hash: row.password_hash,
+        };
+        self.remember(login.key, login.client_id, username, acl, kind);
+        Decision::Allow
+    }
+
+    fn remember(&mut self, key: ClientKey, client_id: &str, username: &str, acl: Acl, kind: Kind) {
+        let state = ClientState {
+            username: username.to_string(),
+            client_id: client_id.to_string(),
+            acl,
+            kind,
+            revoked: false,
+        };
+        self.clients.insert(key, state);
+    }
+
     #[cfg(test)]
     fn client_count(&self) -> usize {
         self.clients.len()
+    }
+}
+
+/// A row's ACL. Missing or invalid JSON logs a warning and gives an empty ACL: logged in, but allowed nothing.
+fn parse_acl(username: &str, json: Option<&str>) -> Acl {
+    match json.map(Acl::parse) {
+        Some(Ok(acl)) => acl,
+        Some(Err(_)) | None => {
+            log::warning(&format!(
+                "credential {username} has no valid ACL; it can't read or write anything"
+            ));
+            Acl::default()
+        }
     }
 }
 
@@ -103,8 +193,9 @@ mod tests {
     use crate::clock::fake::FakeClock;
     use crate::config::tests::minimal;
     use crate::secret::tests::TEST_SECRET;
+    use crate::store::CredentialRow;
     use crate::store::fake::FakeStore;
-    use crate::token::tests::now;
+    use crate::token::tests::{good_token, now};
 
     /// A plugin built from fakes, plus the test's handles on those fakes.
     struct World {
@@ -129,10 +220,118 @@ mod tests {
         World { plugin, store, clock }
     }
 
+    fn row(id: i64, password: &str, acl: &str, enabled: bool) -> CredentialRow {
+        CredentialRow {
+            id,
+            password_hash: crate::password::tests::hash(password),
+            acl_json: Some(acl.to_string()),
+            enabled,
+        }
+    }
+
+    fn login<'a>(key: usize, user: &'a str, pw: &'a str) -> Login<'a> {
+        Login {
+            key: ClientKey(key),
+            client_id: "cid",
+            username: Some(user),
+            password: Some(pw),
+        }
+    }
+
+    const BRIDGE_ACL: &str = r#"[{"pattern":"to/home/#","access":"read"},{"pattern":"home/#","access":"write"}]"#;
+
     #[test]
     fn a_new_plugin_has_no_clients_and_a_secret() {
         let w = world(&[]);
         assert_eq!(w.plugin.client_count(), 0);
         assert!(w.plugin.secret.is_some());
+    }
+
+    #[test]
+    fn a_good_password_logs_in() {
+        let mut w = world(&[]);
+        w.store.insert("bridge", row(1, "pw", BRIDGE_ACL, true));
+        assert_eq!(w.plugin.basic_auth(login(1, "bridge", "pw")), Decision::Allow);
+        assert_eq!(w.plugin.client_count(), 1);
+    }
+
+    #[test]
+    fn a_bad_password_or_disabled_row_is_denied_never_deferred() {
+        let mut w = world(&[("defer_unknown", "true")]);
+        w.store.insert("bridge", row(1, "pw", BRIDGE_ACL, true));
+        w.store.insert("off", row(2, "pw", BRIDGE_ACL, false));
+        assert_eq!(w.plugin.basic_auth(login(1, "bridge", "wrong")), Decision::Deny);
+        assert_eq!(w.plugin.basic_auth(login(1, "off", "pw")), Decision::Deny);
+        assert_eq!(w.plugin.client_count(), 0);
+    }
+
+    #[test]
+    fn an_unknown_user_defers_only_with_defer_unknown() {
+        let mut off = world(&[]);
+        assert_eq!(off.plugin.basic_auth(login(1, "ghost", "pw")), Decision::Deny);
+        let mut on = world(&[("defer_unknown", "true")]);
+        assert_eq!(on.plugin.basic_auth(login(1, "ghost", "pw")), Decision::Defer);
+    }
+
+    #[test]
+    fn a_database_error_denies() {
+        let mut w = world(&[("defer_unknown", "true")]);
+        *w.store.fail.borrow_mut() = true;
+        assert_eq!(w.plugin.basic_auth(login(1, "bridge", "pw")), Decision::Deny);
+    }
+
+    #[test]
+    fn missing_username_or_password_denies() {
+        let mut w = world(&[]);
+        let no_username = Login {
+            key: ClientKey(1),
+            client_id: "c",
+            username: None,
+            password: Some("pw"),
+        };
+        assert_eq!(w.plugin.basic_auth(no_username), Decision::Deny);
+        let no_password = Login {
+            key: ClientKey(1),
+            client_id: "c",
+            username: Some("bridge"),
+            password: None,
+        };
+        assert_eq!(w.plugin.basic_auth(no_password), Decision::Deny);
+    }
+
+    #[test]
+    fn a_token_login_never_touches_the_database() {
+        let mut w = world(&[]);
+        let t = good_token("web-42", now() + 3600);
+        assert_eq!(w.plugin.basic_auth(login(1, "web-42", &t)), Decision::Allow);
+        assert_eq!(*w.store.lookups.borrow(), 0);
+        assert_eq!(w.plugin.client_count(), 1);
+    }
+
+    #[test]
+    fn a_bad_token_is_denied_never_deferred() {
+        let mut w = world(&[("defer_unknown", "true")]);
+        assert_eq!(w.plugin.basic_auth(login(1, "web-42", "garbage")), Decision::Deny);
+        assert_eq!(*w.store.lookups.borrow(), 0);
+    }
+
+    #[test]
+    fn no_secret_denies_every_login() {
+        let mut w = world(&[("defer_unknown", "true")]);
+        w.store.insert("bridge", row(1, "pw", BRIDGE_ACL, true));
+        w.plugin.secret = None;
+        assert_eq!(w.plugin.basic_auth(login(1, "bridge", "pw")), Decision::Deny);
+        assert_eq!(w.plugin.basic_auth(login(1, "ghost", "pw")), Decision::Deny);
+        let t = good_token("web-42", now() + 3600);
+        assert_eq!(w.plugin.basic_auth(login(1, "web-42", &t)), Decision::Deny);
+    }
+
+    #[test]
+    fn a_failed_login_forgets_the_old_state() {
+        let mut w = world(&[]);
+        w.store.insert("bridge", row(1, "pw", BRIDGE_ACL, true));
+        assert_eq!(w.plugin.basic_auth(login(1, "bridge", "pw")), Decision::Allow);
+        assert_eq!(w.plugin.basic_auth(login(1, "bridge", "wrong")), Decision::Deny);
+        assert_eq!(w.plugin.client_count(), 0);
     }
 }
