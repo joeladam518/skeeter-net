@@ -5,10 +5,12 @@
 #![allow(dead_code)]
 
 mod acl;
+mod clock;
 mod config;
 mod decision;
 mod ffi;
 mod password;
+mod plugin;
 mod secret;
 mod store;
 mod token;
