@@ -178,6 +178,11 @@ impl Plugin {
         }
     }
 
+    /// The broker dropped this connection. Forget it.
+    pub(crate) fn disconnect(&mut self, key: ClientKey) {
+        self.clients.remove(&key);
+    }
+
     fn remember(&mut self, key: ClientKey, client_id: &str, username: &str, acl: Acl, kind: Kind) {
         let state = ClientState {
             username: username.to_string(),
@@ -450,5 +455,41 @@ mod tests {
         assert_eq!(check(&w, Op::Write, "home/temp"), Decision::Deny);
         let stranger = w.plugin.acl_check(ClientKey(9), Some(Op::Write), "home/temp");
         assert_eq!(stranger, Decision::Deny);
+    }
+
+    #[test]
+    fn disconnect_forgets_the_client() {
+        let mut w = world(&[]);
+        w.store.insert("bridge", row(1, "pw", BRIDGE_ACL, true));
+        let logged_in = w.plugin.basic_auth(login(1, "bridge", "pw"));
+        assert_eq!(logged_in, Decision::Allow);
+
+        w.plugin.disconnect(ClientKey(1));
+        assert_eq!(w.plugin.client_count(), 0);
+        assert_eq!(check(&w, Op::Write, "home/temp"), Decision::Defer);
+    }
+
+    #[test]
+    fn a_takeovers_late_disconnect_keeps_the_new_connection() {
+        let mut w = world(&[]);
+        w.store.insert("bridge", row(1, "pw", BRIDGE_ACL, true));
+        // The old connection (key 1), then the new one (key 2), both with client id "cid".
+        let old = w.plugin.basic_auth(login(1, "bridge", "pw"));
+        let new = w.plugin.basic_auth(login(2, "bridge", "pw"));
+        assert_eq!((old, new), (Decision::Allow, Decision::Allow));
+
+        // The old connection's DISCONNECT arrives after the new one logged in.
+        w.plugin.disconnect(ClientKey(1));
+
+        assert_eq!(w.plugin.client_count(), 1);
+        let new_writes = w.plugin.acl_check(ClientKey(2), Some(Op::Write), "home/temp");
+        assert_eq!(new_writes, Decision::Allow);
+    }
+
+    #[test]
+    fn disconnecting_a_stranger_is_harmless() {
+        let mut w = world(&[]);
+        w.plugin.disconnect(ClientKey(9));
+        assert_eq!(w.plugin.client_count(), 0);
     }
 }

@@ -114,6 +114,25 @@ pub(super) unsafe extern "C" fn on_acl_check(_event: c_int, event_data: *mut c_v
     })
 }
 
+/// MOSQ_EVT_DISCONNECT: the connection is gone, so its state goes too.
+pub(super) unsafe extern "C" fn on_disconnect(_event: c_int, event_data: *mut c_void, userdata: *mut c_void) -> c_int {
+    guard(MOSQ_ERR_UNKNOWN, || {
+        // SAFETY: registered with our Handle as userdata.
+        let Some(h) = (unsafe { handle(userdata) }) else {
+            return MOSQ_ERR_UNKNOWN;
+        };
+        let ed = event_data as *const mosquitto_evt_disconnect;
+        // SAFETY: for MOSQ_EVT_DISCONNECT, event_data points to a mosquitto_evt_disconnect.
+        let Some(ed) = (unsafe { ed.as_ref() }) else {
+            return MOSQ_ERR_UNKNOWN;
+        };
+        if let Some(mut plugin) = h.lock() {
+            plugin.disconnect(ClientKey(ed.client as usize));
+        }
+        MOSQ_ERR_SUCCESS
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
