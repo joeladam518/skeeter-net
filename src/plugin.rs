@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::acl::{Acl, TopicMatcher};
+use crate::acl::{Acl, Op, TopicMatcher};
 use crate::clock::Clock;
 use crate::config::Config;
 use crate::decision::Decision;
@@ -10,7 +10,7 @@ use crate::ffi::log;
 use crate::password;
 use crate::secret::{self, Secret};
 use crate::store::CredentialStore;
-use crate::token;
+use crate::token::{self, LEEWAY};
 
 /// Which connection. The broker's `struct mosquitto *`, as a number. Never the client id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -156,6 +156,28 @@ impl Plugin {
         Decision::Allow
     }
 
+    /// May this client do `op` on `topic`? Runs for every publish and every delivery, so it stays cheap.
+    pub(crate) fn acl_check(&self, key: ClientKey, op: Option<Op>, topic: &str) -> Decision {
+        if self.secret.is_none() {
+            return Decision::Deny;
+        }
+        let Some(client) = self.clients.get(&key) else {
+            return Decision::Defer;
+        };
+        if client.revoked {
+            return Decision::Deny;
+        }
+        if let Kind::Token { exp, .. } = client.kind
+            && self.clock.now() > exp + LEEWAY
+        {
+            return Decision::Deny;
+        }
+        match op {
+            Some(op) if client.acl.allows(self.matcher.as_ref(), op, topic) => Decision::Allow,
+            _ => Decision::Deny,
+        }
+    }
+
     fn remember(&mut self, key: ClientKey, client_id: &str, username: &str, acl: Acl, kind: Kind) {
         let state = ClientState {
             username: username.to_string(),
@@ -239,6 +261,11 @@ mod tests {
     }
 
     const BRIDGE_ACL: &str = r#"[{"pattern":"to/home/#","access":"read"},{"pattern":"home/#","access":"write"}]"#;
+
+    /// Client 1's answer for `op` on `topic`.
+    fn check(w: &World, op: Op, topic: &str) -> Decision {
+        w.plugin.acl_check(ClientKey(1), Some(op), topic)
+    }
 
     #[test]
     fn a_new_plugin_has_no_clients_and_a_secret() {
@@ -333,5 +360,95 @@ mod tests {
         assert_eq!(w.plugin.basic_auth(login(1, "bridge", "pw")), Decision::Allow);
         assert_eq!(w.plugin.basic_auth(login(1, "bridge", "wrong")), Decision::Deny);
         assert_eq!(w.plugin.client_count(), 0);
+    }
+
+    #[test]
+    fn a_password_client_follows_its_acl() {
+        let mut w = world(&[]);
+        w.store.insert("bridge", row(1, "pw", BRIDGE_ACL, true));
+        let logged_in = w.plugin.basic_auth(login(1, "bridge", "pw"));
+        assert_eq!(logged_in, Decision::Allow);
+
+        assert_eq!(check(&w, Op::Write, "home/temp"), Decision::Allow);
+        assert_eq!(check(&w, Op::Write, "to/home/cmd"), Decision::Deny);
+        assert_eq!(check(&w, Op::Read, "to/home/cmd"), Decision::Allow);
+        assert_eq!(check(&w, Op::Read, "home/temp"), Decision::Deny);
+    }
+
+    #[test]
+    fn a_token_client_follows_the_token_acl() {
+        let mut w = world(&[]);
+        let t = good_token("web-42", now() + 3600);
+        assert_eq!(w.plugin.basic_auth(login(1, "web-42", &t)), Decision::Allow);
+
+        assert_eq!(check(&w, Op::Read, "home/temp"), Decision::Allow);
+        assert_eq!(check(&w, Op::Write, "home/temp"), Decision::Deny);
+    }
+
+    #[test]
+    fn a_token_client_is_denied_once_exp_and_leeway_pass() {
+        let mut w = world(&[]);
+        let t = good_token("web-42", now() + 100);
+        assert_eq!(w.plugin.basic_auth(login(1, "web-42", &t)), Decision::Allow);
+
+        w.clock.advance(100 + LEEWAY);
+        assert_eq!(check(&w, Op::Read, "home/temp"), Decision::Allow);
+
+        w.clock.advance(1);
+        assert_eq!(check(&w, Op::Read, "home/temp"), Decision::Deny);
+    }
+
+    #[test]
+    fn an_unknown_client_defers() {
+        let w = world(&[]);
+        assert_eq!(check(&w, Op::Read, "home/temp"), Decision::Defer);
+    }
+
+    #[test]
+    fn subscribe_is_always_allowed_and_unknown_access_denies() {
+        let mut w = world(&[]);
+        w.store.insert("empty", row(1, "pw", "[]", true));
+        let logged_in = w.plugin.basic_auth(login(1, "empty", "pw"));
+        assert_eq!(logged_in, Decision::Allow);
+
+        assert_eq!(check(&w, Op::Subscribe, "#"), Decision::Allow);
+        assert_eq!(check(&w, Op::Read, "home/temp"), Decision::Deny);
+        let unknown = w.plugin.acl_check(ClientKey(1), None, "home/temp");
+        assert_eq!(unknown, Decision::Deny);
+    }
+
+    #[test]
+    fn invalid_acl_json_logs_in_but_every_check_denies() {
+        let mut w = world(&[]);
+        w.store.insert("broken", row(1, "pw", "not json", true));
+        let logged_in = w.plugin.basic_auth(login(1, "broken", "pw"));
+        assert_eq!(logged_in, Decision::Allow);
+
+        assert_eq!(check(&w, Op::Read, "home/temp"), Decision::Deny);
+        assert_eq!(check(&w, Op::Write, "home/temp"), Decision::Deny);
+    }
+
+    #[test]
+    fn a_revoked_client_is_denied() {
+        let mut w = world(&[]);
+        w.store.insert("bridge", row(1, "pw", BRIDGE_ACL, true));
+        let logged_in = w.plugin.basic_auth(login(1, "bridge", "pw"));
+        assert_eq!(logged_in, Decision::Allow);
+
+        w.plugin.clients.get_mut(&ClientKey(1)).unwrap().revoked = true;
+        assert_eq!(check(&w, Op::Write, "home/temp"), Decision::Deny);
+    }
+
+    #[test]
+    fn no_secret_denies_every_acl_check() {
+        let mut w = world(&[]);
+        w.store.insert("bridge", row(1, "pw", BRIDGE_ACL, true));
+        let logged_in = w.plugin.basic_auth(login(1, "bridge", "pw"));
+        assert_eq!(logged_in, Decision::Allow);
+
+        w.plugin.secret = None;
+        assert_eq!(check(&w, Op::Write, "home/temp"), Decision::Deny);
+        let stranger = w.plugin.acl_check(ClientKey(9), Some(Op::Write), "home/temp");
+        assert_eq!(stranger, Decision::Deny);
     }
 }

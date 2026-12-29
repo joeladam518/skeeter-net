@@ -8,6 +8,7 @@ use super::broker::client_id;
 use super::cstr::opt_str;
 use super::guard::guard;
 use super::log;
+use crate::acl::Op;
 use crate::decision::Decision;
 use crate::plugin::{ClientKey, Login, Plugin};
 
@@ -86,6 +87,30 @@ pub(super) unsafe extern "C" fn on_basic_auth(_event: c_int, event_data: *mut c_
             return MOSQ_ERR_AUTH;
         };
         auth_code(plugin.basic_auth(login))
+    })
+}
+
+pub(super) unsafe extern "C" fn on_acl_check(_event: c_int, event_data: *mut c_void, userdata: *mut c_void) -> c_int {
+    guard(MOSQ_ERR_ACL_DENIED, || {
+        // SAFETY: registered with our Handle as userdata.
+        let Some(h) = (unsafe { handle(userdata) }) else {
+            return MOSQ_ERR_ACL_DENIED;
+        };
+        let ed = event_data as *const mosquitto_evt_acl_check;
+        // SAFETY: for MOSQ_EVT_ACL_CHECK, event_data points to a mosquitto_evt_acl_check.
+        let Some(ed) = (unsafe { ed.as_ref() }) else {
+            return MOSQ_ERR_ACL_DENIED;
+        };
+        // SAFETY: the broker's topic string, valid for this call.
+        let Some(topic) = (unsafe { opt_str(ed.topic) }) else {
+            return MOSQ_ERR_ACL_DENIED;
+        };
+        let key = ClientKey(ed.client as usize);
+        let op = Op::from_access(ed.access);
+        let Some(plugin) = h.lock() else {
+            return MOSQ_ERR_ACL_DENIED;
+        };
+        acl_code(plugin.acl_check(key, op, topic))
     })
 }
 
