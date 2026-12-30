@@ -27,3 +27,8 @@ postgres = ["dep:postgres"]
 
 [build-dependencies]
 bindgen = "0.73"
+
+# The broker tests in tests/integration/. They talk to all three databases, so they need both drivers.
+[[test]]
+name = "integration"
+required-features = ["mysql", "postgres"]
