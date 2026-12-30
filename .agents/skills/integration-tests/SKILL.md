@@ -8,27 +8,32 @@ description: Run, add or debug the docker compose integration tests that load th
 The spec's "Integration tests" section lists the scenarios. Read it first (`AGENTS.md` says where the spec is).
 `.agents/rules/testing.md` has the rules.
 
-## Setup the suite needs
-
-If the suite doesn't exist yet, these are the pieces. Build only what the current task asks for.
-
-- Services: `mariadb:11`, `mysql:8`, `postgres:17`, and a Debian or Ubuntu Mosquitto 2.0 broker with the built `.so`
-  mounted at `/usr/local/lib/mosquitto/libmosquitto_auth.so`.
-- A seed per database: the `mosquitto_credentials` and `mosquitto_token_secrets` tables from the spec, the spec's
-  restricted user and column grants, and test rows (enabled, disabled, each ACL shape). Use placeholder names
-  such as `app_db`.
-- A broker conf per `db_driver`, from the spec's configuration example, with a short `revalidate_interval` and
-  placeholder paths and issuer.
-- A token secret row the test can update and delete, and tokens signed with it. Throwaway values only.
-- A client container or host tools with `mosquitto_pub` and `mosquitto_sub`.
-
 ## Run
 
-1. Build the `.so` for the broker image's release (the `container-build` skill).
-2. Start the stack, wait for each database to be healthy, then start the broker.
-3. Run each scenario once per driver. Check results through `mosquitto_pub`/`mosquitto_sub` exit codes and output, and
-   through the broker log.
-4. Tear the stack down with its volumes so the next run seeds fresh.
+From the repo root, on the host. It needs the `skeeter-dev` image and the `skeeter-cargo`
+volume (README, "Building from source").
+
+```bash
+tests/integration/run.sh              # everything, about three minutes
+tests/integration/run.sh some_test    # only tests whose name contains this
+```
+
+It builds the `.so`, starts a fresh stack, runs the tests and removes the stack. If a test fails, the stack stays up for
+debugging, and the script prints how to remove it.
+
+## Where things are
+
+Everything is in `tests/integration/`:
+
+- `main.rs`: the scenarios. Each one loops over `Driver::ALL`, so it runs on all three databases.
+- `harness.rs`: helpers for clients, SQL, tokens, the secret and the broker logs.
+- `compose.yaml`, `conf/`, `seed/`: three databases and two brokers for each, one with `defer_unknown true`.
+
+## Add a test
+
+- Mark it `#[ignore = "needs the compose stack"]`, so plain `cargo test` skips it.
+- Undo every change with `Restore`, so a failure doesn't break the tests after it.
+- Prove it can fail: break the plugin on purpose, see it fail, then undo that.
 
 ## Debugging
 
@@ -37,10 +42,8 @@ If the suite doesn't exist yet, these are the pieces. Build only what the curren
 - A login that should defer but gets refused may be the broker's own behavior. Check `src/security.c` at the broker's
   version (the `upstream-reference` skill) before changing plugin code.
 
-## Open questions
+## Broker behavior
 
-The spec lists things to settle on 2.0.x: whether a deferred login falls through to `password_file`, what an ACL check
-returns when every handler defers, whether DISCONNECT fires for keepalive timeouts, kicks and takeovers, whether `init`
-runs before or after the broker drops root, and whether the distro's systemd sandboxing lets the broker read the secret
-file's folder. When a test answers one, write the answer in the test and report it to the maintainer, because the spec
-may need to change.
+The tests under "Broker behavior on 2.0.x" in `main.rs` record how Mosquitto itself behaves: deferred ACL checks, which
+disconnects fire DISCONNECT, and when `init` runs. `an_unknown_user_defers_to_password_file` covers deferred logins. Run
+the suite on every broker upgrade. If an answer changes, tell the maintainer, because the spec may need to change.

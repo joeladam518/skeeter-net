@@ -3,7 +3,8 @@
 A [Mosquitto](https://mosquitto.org/) 2.0 broker plugin, written in Rust, that lets a web app manage the broker's
 logins and access control. Like a mosquito net, it lets the right clients through and keeps the rest out.
 
-> **Status:** early development. Nothing is built yet, and the design below may change before the first release.
+> **Status:** early development. The plugin works and is tested, but there's no release yet, and the design below
+> may change before the first one.
 
 ## What it does
 
@@ -219,8 +220,12 @@ the Mosquitto headers. Run these from the repo root.
 - **"The container name is already in use"** means one is still running. Use `docker exec`, or remove it with
   `docker rm -f skeeter`.
 
-Integration tests will run in docker compose against MariaDB, MySQL and PostgreSQL, with a real Mosquitto broker
-loading the built plugin.
+The integration tests run in docker compose against MariaDB, MySQL and PostgreSQL, with a real Mosquitto broker
+loading the built plugin. Run them from the repo root, outside the container:
+
+```bash
+tests/integration/run.sh
+```
 
 Contributors using AI coding agents: the instructions are in [`AGENTS.md`](AGENTS.md).
 

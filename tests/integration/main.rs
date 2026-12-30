@@ -253,11 +253,14 @@ fn replacing_the_secret_kicks_token_clients_and_refuses_old_tokens() {
 #[ignore = "needs the compose stack"]
 fn deleting_the_secret_denies_everything_kicks_everyone_and_logs_once() {
     let missing = "token secret missing";
+    let t = token("web-42", 3600, json!([]));
     let mut before = Vec::new();
     let mut subs = Vec::new();
     for d in Driver::ALL {
         before.push(log_count(&d.broker(), missing));
-        subs.push(Sub::start(&d.broker(), "bridge", PASSWORD, "to/home/#", 10));
+        let bridge = Sub::start(&d.broker(), "bridge", PASSWORD, "to/home/#", 20);
+        let web = Sub::start(&d.broker(), "web-42", &t, "home/#", 20);
+        subs.push([bridge, web]);
     }
 
     let _restore = Restore(|| {
@@ -269,10 +272,12 @@ fn deleting_the_secret_denies_everything_kicks_everyone_and_logs_once() {
     wait_tick();
     wait_tick();
 
-    for ((d, sub), before) in Driver::ALL.into_iter().zip(subs).zip(before) {
-        let got = sub.finish();
-        assert!(got.refused && !got.timed_out, "{d:?}: {got:?}");
-        assert!(!logs_in(&d.broker(), "bridge", PASSWORD), "{d:?}: login");
+    for ((d, subs), before) in Driver::ALL.into_iter().zip(subs).zip(before) {
+        for got in subs.map(Sub::finish) {
+            assert!(got.refused && !got.timed_out, "{d:?}: {got:?}");
+        }
+        assert!(!logs_in(&d.broker(), "bridge", PASSWORD), "{d:?}: password login");
+        assert!(!logs_in(&d.broker(), "web-42", &t), "{d:?}: token login");
         assert_eq!(log_count(&d.broker(), missing), before + 1, "{d:?}: log");
     }
 }

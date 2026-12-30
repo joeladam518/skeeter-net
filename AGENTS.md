@@ -4,7 +4,7 @@ skeeter-net is a Mosquitto 2.0 broker plugin, written in Rust, that lets a web a
 password logins against the app's `mosquitto_credentials` table, checks browser token logins (HS256 JWTs) against a
 secret in the app's `mosquitto_token_secrets` table, enforces each login's ACL, and kicks clients the app has revoked.
 
-Nothing is scaffolded yet. The repo holds only this setup.
+The plugin, its unit tests and its integration tests are built. There's no release yet.
 
 ## This repo will be public
 
@@ -34,7 +34,7 @@ The repo is `skeeter-net`. The crate and library keep descriptive names, and ins
 
 ## Commands
 
-Planned, for once the crate exists. Use the scripts the repo adds over these.
+Run these in the container (the `container-build` skill).
 
 ```bash
 cargo fmt --check
@@ -42,6 +42,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test                          # unit tests
 cargo test some_test_name           # one test
 cargo build --release --locked
+tests/integration/run.sh            # integration tests, from the host. Add a test name to run one
 ```
 
 - The `.so` targets Linux. Build and test it in an Ubuntu container with `mosquitto-dev` (the `container-build` skill).
