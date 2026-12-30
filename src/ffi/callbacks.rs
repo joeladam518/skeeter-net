@@ -1,6 +1,7 @@
 //! The broker's events → core decisions → return codes.
 
 use std::ffi::{c_int, c_void};
+use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 
 use super::bindings::*;
@@ -32,6 +33,8 @@ fn acl_code(d: Decision) -> c_int {
 pub(super) struct Handle {
     pub(super) pid: *mut mosquitto_plugin_id_t,
     pub(super) plugin: Mutex<Plugin>,
+    /// Re-read on every reload. The broker passes no options then.
+    pub(super) db_password_file: Option<PathBuf>,
 }
 
 impl Handle {
@@ -152,6 +155,37 @@ pub(super) unsafe extern "C" fn on_tick(_event: c_int, _event_data: *mut c_void,
     })
 }
 
+/// MOSQ_EVT_RELOAD (SIGHUP): a fresh database password and an immediate secret check.
+pub(super) unsafe extern "C" fn on_reload(_event: c_int, _event_data: *mut c_void, userdata: *mut c_void) -> c_int {
+    guard(MOSQ_ERR_UNKNOWN, || {
+        // SAFETY: registered with our Handle as userdata.
+        let Some(h) = (unsafe { handle(userdata) }) else {
+            return MOSQ_ERR_UNKNOWN;
+        };
+        // Read the file before locking: file I/O doesn't need the plugin.
+        let password = match &h.db_password_file {
+            None => None,
+            Some(path) => match super::exports::read_db_password(path) {
+                Ok(password) => Some(password),
+                Err(e) => {
+                    log::error(&format!("reload: keeping the old database password: {e}"));
+                    None
+                }
+            },
+        };
+        // Decide under the lock, then kick without it: a kick re-enters the plugin through the disconnect callback.
+        let kicks = match h.lock() {
+            Some(mut plugin) => plugin.reload(password),
+            None => return MOSQ_ERR_UNKNOWN,
+        };
+        for k in &kicks {
+            broker::kick(k);
+        }
+        log::info("reloaded");
+        MOSQ_ERR_SUCCESS
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -202,6 +236,7 @@ mod tests {
         let handle = Handle {
             pid: ptr::null_mut(),
             plugin: Mutex::new(plugin),
+            db_password_file: None,
         };
         (handle, store)
     }

@@ -203,6 +203,17 @@ impl Plugin {
         kicks
     }
 
+    /// SIGHUP: use the new database password, if there is one, and check the secret now.
+    pub(crate) fn reload(&mut self, db_password: Option<String>) -> Vec<Kick> {
+        if db_password.is_some() {
+            self.store.set_password(db_password);
+        }
+        let mut kicks = self.refresh_secret();
+        kicks.sort();
+        kicks.dedup();
+        kicks
+    }
+
     /// Step 1 of a tick: reread the secret's row and react to a change.
     fn refresh_secret(&mut self) -> Vec<Kick> {
         let read = self.store.token_secret();
@@ -819,5 +830,19 @@ mod tests {
         *store.fail.borrow_mut() = false;
         assert_eq!(plugin.tick(), vec![]);
         assert_eq!(plugin.basic_auth(login(1, "web-42", &t)), Decision::Allow);
+    }
+
+    #[test]
+    fn reload_checks_the_secret_without_waiting_for_the_interval() {
+        let mut w = world(&[]);
+        log_in_bridge(&mut w);
+        w.plugin.tick();
+
+        *w.store.secret.borrow_mut() = None;
+
+        // No time has passed, so a tick would do nothing...
+        assert_eq!(w.plugin.tick(), vec![]);
+        // ...but a reload checks at once.
+        assert_eq!(w.plugin.reload(None), vec![Kick::ClientId("cid".into())]);
     }
 }
