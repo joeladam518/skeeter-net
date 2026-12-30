@@ -7,7 +7,7 @@ use super::bindings::*;
 use super::broker::client_id;
 use super::cstr::opt_str;
 use super::guard::guard;
-use super::log;
+use super::{broker, log};
 use crate::acl::Op;
 use crate::decision::Decision;
 use crate::plugin::{ClientKey, Login, Plugin};
@@ -133,9 +133,106 @@ pub(super) unsafe extern "C" fn on_disconnect(_event: c_int, event_data: *mut c_
     })
 }
 
+pub(super) unsafe extern "C" fn on_tick(_event: c_int, _event_data: *mut c_void, userdata: *mut c_void) -> c_int {
+    guard(MOSQ_ERR_UNKNOWN, || {
+        // SAFETY: registered with our Handle as userdata.
+        let Some(h) = (unsafe { handle(userdata) }) else {
+            return MOSQ_ERR_UNKNOWN;
+        };
+        // Decide under the lock...
+        let kicks = match h.lock() {
+            Some(mut plugin) => plugin.tick(),
+            None => return MOSQ_ERR_UNKNOWN,
+        }; // ...the guard is dropped here...
+        for k in &kicks {
+            // ...then act. Each kick may run on_disconnect, which locks.
+            broker::kick(k);
+        }
+        MOSQ_ERR_SUCCESS
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::ptr;
+    use std::rc::Rc;
+
+    use super::super::broker::fake;
     use super::*;
+    use crate::acl::RustMatcher;
+    use crate::clock::fake::FakeClock;
+    use crate::config::Config;
+    use crate::config::tests::minimal;
+    use crate::plugin::Kick;
+    use crate::secret::tests::TEST_SECRET;
+    use crate::store::CredentialRow;
+    use crate::store::fake::FakeStore;
+
+    const BRIDGE: ClientKey = ClientKey(1);
+    const SENSOR: ClientKey = ClientKey(2);
+
+    /// A handle with two password clients logged in: `bridge` and `sensor`.
+    fn two_clients() -> (Handle, FakeStore) {
+        let store = FakeStore::default();
+        *store.secret.borrow_mut() = Some(TEST_SECRET.to_string());
+        let mut plugin = Plugin::new(
+            Config::from_pairs(minimal()).unwrap(),
+            Box::new(store.clone()),
+            Box::new(RustMatcher),
+            Box::new(FakeClock::at(1000)),
+        );
+        for (key, username, client_id) in [(BRIDGE, "bridge", "bridge-1"), (SENSOR, "sensor", "sensor-1")] {
+            let row = CredentialRow {
+                id: key.0 as i64,
+                password_hash: crate::password::tests::hash("pw"),
+                acl_json: Some(r#"[{"pattern":"home/#","access":"write"}]"#.to_string()),
+                enabled: true,
+            };
+            store.insert(username, row);
+            let login = Login {
+                key,
+                client_id,
+                username: Some(username),
+                password: Some("pw"),
+            };
+            assert_eq!(plugin.basic_auth(login), Decision::Allow);
+        }
+        let handle = Handle {
+            pid: ptr::null_mut(),
+            plugin: Mutex::new(plugin),
+        };
+        (handle, store)
+    }
+
+    fn disable_everyone(store: &FakeStore) {
+        for row in store.rows.borrow_mut().values_mut() {
+            row.enabled = false;
+        }
+    }
+
+    fn userdata(h: &Handle) -> *mut c_void {
+        ptr::from_ref(h).cast_mut().cast()
+    }
+
+    /// Fire a tick, as the broker would.
+    fn tick(userdata: *mut c_void) -> c_int {
+        // SAFETY: every test passes null or a `Handle` that outlives the call. `on_tick` ignores event_data.
+        unsafe { on_tick(MOSQ_EVT_TICK as c_int, ptr::null_mut(), userdata) }
+    }
+
+    /// What `key` gets when it writes to a topic its ACL allows. `Defer` means the plugin forgot the client.
+    fn write_check(h: &Handle, key: ClientKey) -> Decision {
+        h.lock().unwrap().acl_check(key, Some(Op::Write), "home/temp")
+    }
+
+    fn both_kicked() -> Vec<(Kick, bool)> {
+        vec![
+            (Kick::ClientId("bridge-1".into()), false),
+            (Kick::ClientId("sensor-1".into()), false),
+        ]
+    }
 
     #[test]
     fn test_auth_code() {
@@ -149,5 +246,94 @@ mod tests {
         assert_eq!(acl_code(Decision::Allow), 0); // MOSQ_ERR_SUCCESS
         assert_eq!(acl_code(Decision::Deny), 12); // MOSQ_ERR_ACL_DENIED
         assert_eq!(acl_code(Decision::Defer), 17); // MOSQ_ERR_PLUGIN_DEFER
+    }
+
+    /// The deadlock test. For a plain MQTT client the broker runs DISCONNECT inside the kick, and
+    /// `on_disconnect` locks. If `on_tick` still held the lock there, the broker would hang forever.
+    #[test]
+    fn on_tick_releases_the_lock_before_it_kicks() {
+        let (h, store) = two_clients();
+        disable_everyone(&store);
+        let userdata = userdata(&h);
+        let lock_was_free = Rc::new(RefCell::new(Vec::new()));
+
+        fake::reset(MOSQ_ERR_SUCCESS);
+        let seen = Rc::clone(&lock_was_free);
+        fake::on_kick(move |kick| {
+            // SAFETY: `h` outlives the tick below, the only thing that kicks.
+            let Some(h) = (unsafe { handle(userdata) }) else {
+                return;
+            };
+            // `try_lock` fails where `lock` would hang, so a broken `on_tick` fails this test instead of freezing it.
+            let free = h.plugin.try_lock().is_ok();
+            seen.borrow_mut().push(free);
+            if !free {
+                return;
+            }
+            let key = match kick {
+                Kick::ClientId(id) if id == "bridge-1" => BRIDGE,
+                _ => SENSOR,
+            };
+            // SAFETY: all-zero is valid for this struct of pointers and ints.
+            let mut event: mosquitto_evt_disconnect = unsafe { std::mem::zeroed() };
+            event.client = key.0 as *mut mosquitto;
+            // SAFETY: a live event and Handle. The client pointer is only a key and is never read through.
+            unsafe { on_disconnect(MOSQ_EVT_DISCONNECT as c_int, (&raw mut event).cast(), userdata) };
+        });
+
+        assert_eq!(tick(userdata), MOSQ_ERR_SUCCESS);
+
+        assert_eq!(*lock_was_free.borrow(), vec![true, true]);
+        assert_eq!(fake::calls(), both_kicked());
+        assert_eq!(write_check(&h, BRIDGE), Decision::Defer);
+        assert_eq!(write_check(&h, SENSOR), Decision::Defer);
+    }
+
+    #[test]
+    fn on_tick_keeps_kicking_when_a_client_is_already_gone() {
+        let (h, store) = two_clients();
+        disable_everyone(&store);
+        fake::reset(MOSQ_ERR_NOT_FOUND);
+
+        assert_eq!(tick(userdata(&h)), MOSQ_ERR_SUCCESS);
+
+        assert_eq!(fake::calls(), both_kicked());
+    }
+
+    #[test]
+    fn on_tick_leaves_valid_clients_connected() {
+        let (h, _store) = two_clients();
+        fake::reset(MOSQ_ERR_SUCCESS);
+
+        assert_eq!(tick(userdata(&h)), MOSQ_ERR_SUCCESS);
+
+        assert_eq!(fake::calls(), vec![]);
+        assert_eq!(write_check(&h, BRIDGE), Decision::Allow);
+        assert_eq!(write_check(&h, SENSOR), Decision::Allow);
+    }
+
+    #[test]
+    fn on_tick_without_userdata_is_an_error() {
+        fake::reset(MOSQ_ERR_SUCCESS);
+
+        assert_eq!(tick(ptr::null_mut()), MOSQ_ERR_UNKNOWN);
+
+        assert_eq!(fake::calls(), vec![]);
+    }
+
+    #[test]
+    fn on_tick_with_a_poisoned_lock_is_an_error_and_kicks_no_one() {
+        let (h, store) = two_clients();
+        disable_everyone(&store);
+        fake::reset(MOSQ_ERR_SUCCESS);
+        let panicked = catch_unwind(AssertUnwindSafe(|| {
+            let _plugin = h.plugin.lock().unwrap();
+            panic!("poison the lock");
+        }));
+        assert!(panicked.is_err());
+
+        assert_eq!(tick(userdata(&h)), MOSQ_ERR_UNKNOWN);
+
+        assert_eq!(fake::calls(), vec![]);
     }
 }
