@@ -96,10 +96,9 @@ impl CredentialStore for MySqlStore {
         let Some(row) = row else {
             return Ok(None);
         };
-        // A conversion error would quote the secret, so it gets a fixed text.
-        let secret = from_row_opt::<String>(row)
-            .map_err(|_| StoreError::BadRow("the secret column has an unexpected type".into()))?;
-        Ok(Some(secret))
+        // A conversion error would quote the secret, so it gets a fixed text. A NULL secret is a missing one.
+        from_row_opt::<Option<String>>(row)
+            .map_err(|_| StoreError::BadRow("the secret column has an unexpected type".into()))
     }
 
     fn set_password(&mut self, password: Option<String>) {
