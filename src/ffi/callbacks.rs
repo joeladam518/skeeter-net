@@ -104,6 +104,10 @@ pub(super) unsafe extern "C" fn on_acl_check(_event: c_int, event_data: *mut c_v
         let Some(ed) = (unsafe { ed.as_ref() }) else {
             return MOSQ_ERR_ACL_DENIED;
         };
+        // No client to look up. Deny here, or key 0 would find no state and defer.
+        if ed.client.is_null() {
+            return MOSQ_ERR_ACL_DENIED;
+        }
         // SAFETY: the broker's topic string, valid for this call.
         let Some(topic) = (unsafe { opt_str(ed.topic) }) else {
             return MOSQ_ERR_ACL_DENIED;
@@ -285,6 +289,17 @@ mod tests {
 
     /// The deadlock test. For a plain MQTT client the broker runs DISCONNECT inside the kick, and
     /// `on_disconnect` locks. If `on_tick` still held the lock there, the broker would hang forever.
+    #[test]
+    fn an_acl_check_without_a_client_is_denied() {
+        let (h, _store) = two_clients();
+        // SAFETY: all-zero is valid for this struct of pointers and ints.
+        let mut event: mosquitto_evt_acl_check = unsafe { std::mem::zeroed() };
+        event.topic = c"home/temp".as_ptr().cast_mut();
+        // SAFETY: a live event and Handle.
+        let code = unsafe { on_acl_check(MOSQ_EVT_ACL_CHECK as c_int, (&raw mut event).cast(), userdata(&h)) };
+        assert_eq!(code, MOSQ_ERR_ACL_DENIED);
+    }
+
     #[test]
     fn on_tick_releases_the_lock_before_it_kicks() {
         let (h, store) = two_clients();

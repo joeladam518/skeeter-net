@@ -22,6 +22,7 @@ enum Kind {
     Token {
         exp: u64,
         /// Revoking one user's tokens later would compare this. Nothing reads it yet.
+        #[expect(dead_code, reason = "kept so per-user token revocation can be added later")]
         iat: Option<u64>,
     },
     Password {
@@ -186,8 +187,9 @@ impl Plugin {
     /// Called on every MOSQ_EVT_TICK. Does real work once per `revalidate_interval`.
     pub(crate) fn tick(&mut self) -> Vec<Kick> {
         let now = self.clock.now();
+        // A clock that stepped back is outside the range too, so it can't pause revocation.
         if let Some(last) = self.last_revalidate
-            && now < last + self.config.revalidate_interval
+            && (last..last + self.config.revalidate_interval).contains(&now)
         {
             return Vec::new();
         }
@@ -664,6 +666,18 @@ mod tests {
         let new_hash = crate::password::tests::hash("new-pw");
         edit_bridge_row(&renewed, |row| row.password_hash = new_hash);
         assert_eq!(renewed.plugin.tick(), vec![Kick::ClientId("cid".into())]);
+    }
+
+    #[test]
+    fn a_clock_that_steps_back_does_not_pause_the_tick() {
+        let mut w = world(&[]);
+        log_in_bridge(&mut w);
+        w.plugin.tick();
+
+        *w.store.secret.borrow_mut() = None;
+        w.clock.0.set(w.clock.0.get() - 6 * 3600);
+
+        assert_eq!(w.plugin.tick(), vec![Kick::ClientId("cid".into())]);
     }
 
     #[test]

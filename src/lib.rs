@@ -1,8 +1,7 @@
 //! A Mosquitto 2.0 plugin that checks logins and ACLs against a web app's credentials.
 
-// Most of the crate isn't wired into the broker callbacks yet. Until it is, "never used" is expected.
-// TODO: remove this line once everything is wired in.
-#![allow(dead_code)]
+// Every `unsafe` block outside tests needs a `// SAFETY:` comment.
+#![cfg_attr(not(test), deny(clippy::undocumented_unsafe_blocks))]
 
 mod acl;
 mod clock;

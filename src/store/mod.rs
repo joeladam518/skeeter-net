@@ -28,6 +28,8 @@ impl std::fmt::Debug for CredentialRow {
     }
 }
 
+// Only the real stores build these. A build with neither driver has none.
+#[cfg_attr(not(any(feature = "mysql", feature = "postgres")), allow(dead_code))]
 #[derive(Debug, Error)]
 pub(crate) enum StoreError {
     #[error("database connection failed: {0}")]
