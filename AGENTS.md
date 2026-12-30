@@ -11,6 +11,7 @@ behavior question, ask. Don't invent behavior.
 
 - `docs/how-it-works.md`: every login, ACL and recheck decision, in order.
 - `docs/configuration.md`: the options and their defaults.
+- `docs/getting-started.md`: the setup steps. Its commands are tested by running them, so rerun any you change.
 - `docs/table-contract.md` and `docs/tokens-and-acls.md`: **the contract** with the web app. The app implements the
   other side, so this repo can't change it alone (the `change-contract` skill).
 - `docs/operations.md`: failure behavior, log lines and known limits.

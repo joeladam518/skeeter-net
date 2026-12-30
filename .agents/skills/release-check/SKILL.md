@@ -15,7 +15,8 @@ The maintainer tags and pushes. This skill gets everything ready and verifies wh
 3. The integration suite passes for all three drivers.
 4. Anything that changes an install (options, file permissions, grants, the asset name) is called out in the changelog
    and listed for the maintainer.
-5. The docs match the release: `docs/configuration.md`, the README's install steps and the changelog's date.
+5. The docs match the release: `docs/configuration.md`, the install step in
+   `docs/getting-started.md` and the changelog's date.
 6. The `public-safety-reviewer` agent passes over everything since the last tag.
 
 ## The workflow

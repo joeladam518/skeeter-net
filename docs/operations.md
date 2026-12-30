@@ -70,7 +70,7 @@ logs every message.
 
 ## Upgrading
 
-1. Install the new release's `.so` over the old one, as in [Install](../README.md#install).
+1. Install the new release's `.so` over the old one, as in [step 4 of the setup](getting-started.md#step-4-install-the-plugin).
 2. Restart the broker. A reload keeps the old version running.
 3. Check the log for the two healthy lines above.
 

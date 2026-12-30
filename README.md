@@ -25,52 +25,21 @@ The app owns the data and the plugin only reads it, so access is managed entirel
 - MariaDB, MySQL 8 or PostgreSQL, reachable over a unix socket.
 - A web app that writes [two tables](docs/table-contract.md) and issues [tokens](docs/tokens-and-acls.md).
 
-## Install
+## Get started
 
-Each release has one `.so` per supported Ubuntu release, plus a `SHA256SUMS` file. The asset name is built from the
-server's release and CPU:
+**[Getting started](docs/getting-started.md) goes from an empty database to a working login in eight steps**, with
+commands you can copy. In short:
 
-```bash
-VERSION=v1.0.0
-ASSET="mosquitto-auth-${VERSION}-ubuntu$(lsb_release -rs)-$(uname -m).so"
-curl -fLO "https://github.com/joeladam518/skeeter-net/releases/download/${VERSION}/${ASSET}"
-curl -fLO "https://github.com/joeladam518/skeeter-net/releases/download/${VERSION}/SHA256SUMS"
-sha256sum -c --ignore-missing SHA256SUMS
-sudo install -D -m 0644 "$ASSET" /usr/local/lib/mosquitto/libmosquitto_auth.so
-```
-
-The library links only glibc, so it needs no extra packages. For another system or CPU,
-[build it yourself](docs/development.md#building-without-the-container).
-
-## Set it up
-
-1. **Create the tables and the plugin's database user.** [The table contract](docs/table-contract.md) has the SQL for
-   each database.
-2. **Store a token secret** in the `mosquitto_token_secrets` table. Until there's one, the plugin refuses every login,
-   password logins included. [Tokens and ACLs](docs/tokens-and-acls.md#token-secret) has the format.
-3. **Load the plugin** in the broker's config:
-
-   ```
-   allow_anonymous false
-
-   plugin /usr/local/lib/mosquitto/libmosquitto_auth.so
-   plugin_opt_db_driver mariadb
-   plugin_opt_db_socket /run/mysqld/mysqld.sock
-   plugin_opt_db_name app_db
-   plugin_opt_db_user mqtt_plugin
-   plugin_opt_db_password_file /etc/mosquitto/secrets/db_password
-   plugin_opt_token_issuer example.com
-   ```
-
-4. **Restart the broker.** Its log should say `mosquitto-auth: loaded` and `token secret present`. If it doesn't,
-   [the log guide](docs/operations.md#the-log) says what each line means.
-
-Passwords and tokens cross the network as they are, so put TLS in front of any listener that isn't local.
+1. Create two tables, and a database user that can only read them.
+2. Add a token secret and your first login.
+3. Install the plugin's `.so` file.
+4. Point Mosquitto's config at the plugin and your database, and restart it.
 
 ## Documentation
 
 | Doc | Read it to |
 |---|---|
+| [Getting started](docs/getting-started.md) | Set it up for the first time, step by step |
 | [Configuration](docs/configuration.md) | Look up an option, or move over from `password_file` |
 | [Table contract](docs/table-contract.md) | Create the two tables and the database user |
 | [Tokens and ACLs](docs/tokens-and-acls.md) | Write ACL rules, and issue tokens from your app |
