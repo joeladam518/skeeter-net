@@ -1,17 +1,16 @@
 ---
 name: integration-tests
-description: Run, add or debug the docker compose integration tests that load the built .so into a real Mosquitto 2.0 broker against MariaDB, MySQL and PostgreSQL. Use after changing auth, ACL, tick, store or FFI code, or when answering one of the spec's open questions about broker behavior.
+description: Run, add or debug the docker compose integration tests that load the built .so into a real Mosquitto 2.0 broker against MariaDB, MySQL and PostgreSQL. Use after changing auth, ACL, tick, store or FFI code, or when checking how the broker behaves.
 ---
 
 # Integration tests
 
-The spec's "Integration tests" section lists the scenarios. Read it first (`AGENTS.md` says where the spec is).
 `.agents/rules/testing.md` has the rules.
 
 ## Run
 
 From the repo root, on the host. It needs the `skeeter-dev` image and the `skeeter-cargo`
-volume (README, "Building from source").
+volume (`docs/development.md`).
 
 ```bash
 tests/integration/run.sh              # everything, about three minutes
@@ -46,4 +45,4 @@ Everything is in `tests/integration/`:
 
 The tests under "Broker behavior on 2.0.x" in `main.rs` record how Mosquitto itself behaves: deferred ACL checks, which
 disconnects fire DISCONNECT, and when `init` runs. `an_unknown_user_defers_to_password_file` covers deferred logins. Run
-the suite on every broker upgrade. If an answer changes, tell the maintainer, because the spec may need to change.
+the suite on every broker upgrade. If an answer changes, `docs/how-it-works.md` and maybe the plugin have to change too.

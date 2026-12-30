@@ -1,0 +1,94 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# In a container job the default shell is sh.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        ubuntu: ["24.04", "26.04"]
+    container: ubuntu:${{ matrix.ubuntu }}
+    steps:
+      - name: System packages
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            git ca-certificates curl build-essential clang libclang-dev pkg-config binutils file \
+            mosquitto mosquitto-dev libmosquitto-dev
+
+      - uses: actions/checkout@v7.0.1
+
+      - name: Rust
+        run: |
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Check, test, build
+        run: |
+          rustup toolchain install
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+          cargo build --release --locked
+
+      - name: Inspect the .so
+        run: scripts/check-so.sh target/release/libmosquitto_auth.so
+
+      - name: Load it into the broker
+        run: |
+          mosquitto -c ci/load-test.conf -v > broker.log 2>&1 &
+          for _ in $(seq 1 20); do
+            grep -q "mosquitto-auth: loaded" broker.log && break
+            sleep 0.5
+          done
+          kill %1 || true
+          cat broker.log
+          grep -q "mosquitto-auth: loaded" broker.log
+
+      - name: Name the asset
+        run: |
+          . /etc/os-release
+          cp target/release/libmosquitto_auth.so \
+            "mosquitto-auth-${GITHUB_REF_NAME}-ubuntu${VERSION_ID}-$(uname -m).so"
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: so-${{ matrix.ubuntu }}
+          path: mosquitto-auth-*.so
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: so-*
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          sha256sum mosquitto-auth-*.so > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" mosquitto-auth-*.so SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file /dev/null

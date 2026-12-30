@@ -94,7 +94,7 @@ impl Plugin {
         }
     }
 
-    /// A CONNECT with a username and password. The spec's login table, top to bottom.
+    /// A CONNECT with a username and password. The steps are in docs/how-it-works.md, in this order.
     pub(crate) fn basic_auth(&mut self, login: Login<'_>) -> Decision {
         // A connection that logs in again starts from nothing.
         self.clients.remove(&login.key);

@@ -179,7 +179,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn minimal_config_gets_the_spec_defaults() {
+    fn minimal_config_gets_the_documented_defaults() {
         let c = Config::from_pairs(minimal()).unwrap();
         assert_eq!(c.db_driver, DbDriver::MariaDb);
         assert_eq!(c.token_username_prefix, "web-");

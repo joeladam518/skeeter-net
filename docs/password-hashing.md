@@ -68,7 +68,7 @@ Changing the hash algorithm is a **shared-contract change** across the plugin an
 4. **Tests, fixtures, and docs:**
    - Replace `tests/fixtures/sha256_password.txt` with a throwaway PHP `$2y$12$` hash fixture (`php -r "echo password_hash('test', PASSWORD_BCRYPT, ['cost' => 12]);"`) and update `tests/fixtures/README.md`.
    - Update integration test seed SQL (`mariadb`, `mysql`, `postgres`) with the new fixture hash.
-   - Update `docs/table-contract.md`, `README.md`, `docs/performance-ideas.md`, and `.agents/` rules/reviewers.
+   - Update `docs/table-contract.md`, `README.md`, and `.agents/` rules/reviewers.
 5. **Broker-level DoS protection (important on a public broker):**
    - Because failed bcrypt checks are never cached, an attacker sending wrong passwords for one valid username can stall Mosquitto's main thread (~5 attempts/sec). Add rate limiting on failed connections (e.g., `fail2ban` or proxy connection limits) before exposing a bcrypt-backed broker to the internet.
 

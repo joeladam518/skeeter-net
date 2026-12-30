@@ -19,18 +19,19 @@ here takes down every client.
 
 - Every `extern "C"` function, callbacks included, wraps its whole body in `catch_unwind`, and a caught panic maps to a
   deny, never success or defer.
-- `#[no_mangle]` and the exact signatures from `mosquitto_plugin.h` for the three exports. Version negotiation accepts
-  v5 only when offered.
+- `#[unsafe(no_mangle)]` and the exact signatures from `mosquitto_plugin.h` for the three exports. Version negotiation
+  accepts v5 only when offered.
 - Null checks on every pointer from the broker. No `CStr::from_ptr` on a possibly-null pointer. Non-UTF-8 input denies.
 - No `CString` or borrowed buffer handed to the broker outlives its owner. No `unwrap`/`expect` on data from the
   broker.
+- The state lock is released before any kick, which calls DISCONNECT before it returns.
 - `userdata` is created in `init`, used only through its `Mutex`, and freed exactly once in `cleanup`. A poisoned lock
   doesn't panic.
 - Every registered callback is unregistered in `cleanup` with the same event and function.
 - Per-client state is keyed by the `struct mosquitto *` pointer and removed on DISCONNECT.
 - `mosquitto_log_printf` always gets a literal `"%s"` format. Nothing logged contains a password, token, secret or hash.
-- No new blocking work in a callback: unbounded loops, DB calls without timeouts, slow password KDFs, or file reads
-  on every tick instead of on mtime/size change.
+- No new blocking work in a callback: unbounded loops, DB calls without timeouts, slow password hashes, or file reads
+  on every tick.
 - `unsafe` stays in the FFI layer, and each block has a comment saying why it's sound.
 
 ## Findings

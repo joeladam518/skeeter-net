@@ -1,6 +1,6 @@
 ---
 name: public-safety-reviewer
-description: Read-only reviewer that checks a change is safe to publish in this soon-to-be-public repo. Use before anything is committed and before a release. Flags personal information, real deployment details, references to other or private repos, real secrets, and content carried over from private context files. Not for code correctness.
+description: Read-only reviewer that checks a change is safe to publish in this public repo. Use before anything is committed and before a release. Flags personal information, real deployment details, references to other or private repos, real secrets, and content carried over from private context files. Not for code correctness.
 tools: Read, Grep, Glob, Bash
 ---
 
@@ -12,9 +12,6 @@ commands (`git diff`, `git log`, `git status`, `git check-ignore`, `grep`).
 Review the range you're given. With no range, use `git diff HEAD` plus untracked files from `git status` that aren't
 ignored. Check every added or changed line in every file type: code, comments, tests, fixtures, SQL, confs, workflows,
 docs and agent files. Also check new file and folder names.
-
-Skip `docs/mvp/`. It holds the maintainer's private study notes and is never committed. Only confirm it's still
-git-ignored (`git check-ignore docs/mvp/`) and that nothing under it is staged.
 
 Read `.agents/rules/public-repo.md` first. If `AGENTS.local.md` exists, read it too, so you know which names and
 details are private. Never quote its private values in your report: describe them ("the maintainer's domain", "the
@@ -29,10 +26,11 @@ website repo's name").
   `example.com`-style placeholders and generic paths such as `/etc/mosquitto/` are fine.
 - Names, paths, docs or code of other repos. Look for relative paths out of the repo (`../`), absolute home paths, and
   project names.
-- Text carried over from the private spec or `AGENTS.local.md` that describes a deployment rather than plugin behavior.
+- Text carried over from `AGENTS.local.md` or another private doc that describes a deployment rather than plugin
+  behavior.
 - Option defaults or test data that name a real deployment.
-- Anything that looks like a real secret: high-entropy strings, private keys, password hashes or JWTs not clearly marked as
-  throwaway test fixtures.
+- Anything that looks like a real secret: high-entropy strings, private keys, password hashes or JWTs not clearly marked
+  as throwaway test fixtures.
 
 ## Findings
 

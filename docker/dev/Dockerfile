@@ -10,7 +10,9 @@ RUN apt-get update \
     curl ca-certificates binutils gdb file less procps \
   && rm -rf /var/lib/apt/lists/*
 
-RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --component clippy,rustfmt
+# The version rust-toolchain.toml pins, so containers don't download it on every run.
+ARG RUST=1.100.1
+RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --component clippy,rustfmt --default-toolchain ${RUST}
 ENV PATH=/root/.cargo/bin:$PATH
 
 # Keep Linux build output apart from the host's target/.

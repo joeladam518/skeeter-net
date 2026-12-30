@@ -12,15 +12,15 @@ name and default first.
 ## Steps
 
 1. **Parse.** Add the key to the config parser with its type and default. A required option that's missing, or a value
-   that doesn't parse, fails `init` with a log line naming the key. Unknown keys log a warning.
-2. **Default.** A default must suit any deployment. Never default to a real domain, path or database name. If the spec
-   gives one like that, make the option required or pick a neutral default, and ask the maintainer which.
-3. **Reload.** Decide whether `MOSQ_EVT_RELOAD` re-reads it. The spec reloads only `db_password_file` and the secret
-   check. Anything else needs a restart, so say so in the docs.
+   that doesn't parse, fails `init` with a log line naming the key. An unknown or repeated key fails too.
+2. **Default.** A default must suit any deployment. Never default to a real domain, path or database name. If there's
+   no neutral default, make the option required.
+3. **Reload.** Decide whether `MOSQ_EVT_RELOAD` re-reads it. Today only the contents of `db_password_file` and the
+   secret are. The broker passes no options on a reload, so anything else needs a restart.
 4. **Tests.** Unit-test the default, a valid value, an invalid value and, if required, its absence.
 5. **Integration conf.** Add it to the integration test broker confs.
-6. **Docs.** Update the option table and example conf in this repo, with placeholder values.
-7. **Elsewhere.** Tell the maintainer that the spec's option table and any deployment confs need the same change.
+6. **Docs.** Update the tables in `docs/configuration.md` and add a `CHANGELOG.md` entry, with placeholder values.
+7. **Elsewhere.** Tell the maintainer that deployment confs may need the same change.
    `AGENTS.local.md`, when present, says where they are. Don't edit them unless asked.
 
 ## Verify

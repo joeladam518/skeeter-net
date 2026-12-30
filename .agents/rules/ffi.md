@@ -12,9 +12,9 @@ paths:
 The broker `dlopen`s the `.so` and calls into it on its only thread. Undefined behavior here crashes the broker for
 every client.
 
-- Export exactly `mosquitto_plugin_version`, `mosquitto_plugin_init` and `mosquitto_plugin_cleanup`, with
-  `#[no_mangle] pub extern "C"`. `mosquitto_plugin_version` returns `5` only when `5` is in the list it's given, and
-  fails otherwise.
+- Export exactly `mosquitto_plugin_version`, `mosquitto_plugin_init` and `mosquitto_plugin_cleanup`, as
+  `#[unsafe(no_mangle)] pub unsafe extern "C" fn`. `mosquitto_plugin_version` returns `5` only when `5` is in the list
+  it's given, and fails otherwise.
 - Wrap every `extern "C"` body, callbacks included, in `std::panic::catch_unwind`. A panic in auth or ACL code returns
   a deny (`MOSQ_ERR_AUTH` or `MOSQ_ERR_ACL_DENIED`), never success or defer.
 - Check every pointer the broker hands over for null before using it. Treat C strings as possibly non-UTF-8: a lossy or
@@ -31,4 +31,5 @@ every client.
   from the broker executable at load time. Don't link a library for them.
 - Keep `unsafe` in the FFI layer. Auth, ACL, token and store code takes plain Rust types and is testable without a
   broker.
-- No blocking work in a callback beyond the spec's budget: DB timeouts of about 2s, and no slow KDF on the broker thread.
+- No blocking work in a callback beyond one database query with a 2s timeout. No slow password hash on the broker
+  thread.

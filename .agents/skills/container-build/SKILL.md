@@ -8,43 +8,33 @@ description: Build and unit-test the plugin in an Ubuntu container with mosquitt
 The `.so` only means something when built against the target Ubuntu's `mosquitto-dev` headers. macOS can't load it
 into a broker, so a Mac build proves only that the code compiles.
 
-If the repo has a script or compose service for this, use it and skip to **Check the output**. The steps below are the
-spec's recipe, for until one exists.
-
 ## Build
 
-Pick a supported release: `ubuntu:24.04` or `ubuntu:26.04`. Build both when touching FFI, `build.rs` or dependencies.
+`docker/dev/Dockerfile` builds the image (`docs/development.md`). Test on 24.04, and on 26.04 too when touching FFI,
+`build.rs` or dependencies.
 
 ```bash
-docker run --rm -v "$PWD":/src -w /src ubuntu:24.04 bash -euc '
-  export DEBIAN_FRONTEND=noninteractive
-  apt-get update -qq
-  apt-get install -y -qq mosquitto-dev libmosquitto-dev clang libclang-dev pkg-config build-essential curl ca-certificates binutils
-  curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
-  . "$HOME/.cargo/env"
-  rustup component add clippy rustfmt
+docker run --rm -v "$PWD":/work -v skeeter-cargo:/root/.cargo/registry skeeter-dev bash -euc '
   cargo fmt --check
   cargo clippy --all-targets -- -D warnings
   cargo test
   cargo build --release --locked
+  scripts/check-so.sh target/linux/release/libmosquitto_auth.so
 '
 ```
 
-- Use a separate target dir for the container (`CARGO_TARGET_DIR=/src/target/linux-24.04`) if host builds share
-  `target/`, or the two will fight over artifacts.
-- Installing Rust each run is slow. A cached image is fine once the repo has a Dockerfile for it.
+For 26.04, build the image with `docker build --build-arg UBUNTU=26.04 -t skeeter-dev:26.04 docker/dev`. Then run the
+same with that image, `-e CARGO_TARGET_DIR=/work/target/linux-26.04` and that folder's `.so`.
 
 ## Check the output
 
-```bash
-readelf -d target/release/libmosquitto_auth.so | grep NEEDED
-nm -D --defined-only target/release/libmosquitto_auth.so | grep mosquitto_plugin_
-```
+`scripts/check-so.sh` prints `ok` and the oldest glibc the `.so` loads on. When it fails:
 
-- `NEEDED` lists only `libc.so.6`, `libm.so.6`, `libgcc_s.so.1` and the loader. Anything else (`libssl`, `libz`,
-  `libmysqlclient`) means a dependency feature pulled in a C library. Fix the features.
-- The three exports are `mosquitto_plugin_version`, `mosquitto_plugin_init` and `mosquitto_plugin_cleanup`.
+- **`unexpected NEEDED libraries`** (`libssl`, `libz`, `libmysqlclient`): a dependency feature pulled in a C library.
+  Fix the features. Never widen the script's list.
+- **`unexpected exports`**: only `mosquitto_plugin_version`, `mosquitto_plugin_init` and `mosquitto_plugin_cleanup` may
+  be exported.
 
 ## Report
 
-Say which Ubuntu image you built on, whether fmt, clippy and tests passed, and paste the `NEEDED` lines.
+Say which Ubuntu image you built on, whether fmt, clippy and tests passed, and paste the script's output.

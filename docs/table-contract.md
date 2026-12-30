@@ -19,7 +19,7 @@ The plugin reads two tables that your web app creates and writes. **The names ar
 | `id` | bigint | Must fit a signed 64-bit integer |
 | `username` | string, unique, not null | Plaintext. Never starts with `token_username_prefix` |
 | `password` | string, not null | 64 lowercase hex chars of `sha256(password)`, as made by PHP's `hash('sha256', $password)` on an app-generated secret (≥ 32 random bytes). See [password hashing](password-hashing.md) |
-| `acl` | JSON | A list of [ACL rules](../README.md#acl-rules). `NULL`, an empty list or invalid JSON denies everything |
+| `acl` | JSON | A list of [ACL rules](tokens-and-acls.md#acl-rules). `NULL`, an empty list or invalid JSON denies everything |
 | `enabled` | bool, not null | `false` revokes the login |
 
 **What a change does.** Connected clients are rechecked every `revalidate_interval` seconds:
@@ -37,7 +37,7 @@ The plugin reads two tables that your web app creates and writes. **The names ar
 | Column | Type | Rules |
 |---|---|---|
 | `id` | any integer, primary key, not auto-increment | Always `1`. The plugin reads only that row |
-| `secret` | string, not null | The [token secret](../README.md#token-secret) |
+| `secret` | string, not null | The [token secret](tokens-and-acls.md#token-secret) |
 
 | The row | What the plugin does |
 |---|---|

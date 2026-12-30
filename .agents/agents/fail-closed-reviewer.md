@@ -12,16 +12,15 @@ You review code you didn't write. Report findings and change nothing. Use Bash o
 Review the range you're given. With no range, use `git diff HEAD` plus untracked files from `git status`. Follow each
 changed decision to every return value it can produce, including through helpers the change didn't touch.
 
-Read `AGENTS.md`, `.agents/rules/auth-and-acl.md` and `.agents/rules/database.md`, then the spec's "The shared contract"
-and "Runtime behavior" sections (`AGENTS.md` says where the spec is). If you can't find the spec, say so and review
-against the rules alone.
+Read `AGENTS.md`, `.agents/rules/auth-and-acl.md`, `.agents/rules/database.md`, `docs/how-it-works.md` and
+`docs/tokens-and-acls.md`.
 
 ## Check
 
 For each path, write down the input and the return value, and compare with the rule's table.
 
-- Every error (`Err`, `None`, parse failure, timeout, poisoned lock, panic) ends in a deny. Look for `unwrap_or_default`,
-  `unwrap_or(true)`, `ok()` and `?` that turn an error into allow or defer.
+- Every error (`Err`, `None`, parse failure, timeout, poisoned lock, panic) ends in a deny. Look for
+  `unwrap_or_default`, `unwrap_or(true)`, `ok()` and `?` that turn an error into allow or defer.
 - `MOSQ_ERR_PLUGIN_DEFER` is returned only for an unknown username with `defer_unknown` on, and an ACL check for a
   client with no plugin state. Never after a row was found, never for a token login, never with no secret.
 - With no secret, password logins are denied too.
@@ -29,10 +28,11 @@ For each path, write down the input and the return value, and compare with the r
   `exp` with 60s leeway, the key used as raw string bytes. A token past `exp` is denied on ACL checks.
 - ACL: unknown `access`, empty list, missing or invalid JSON deny. SUBSCRIBE allows, READ and WRITE check the matching
   access.
-- Password verification: stored hash must be exactly 64 lowercase hex chars of `sha256(password)` (anything else denies),
-  compared in constant time (`subtle::ConstantTimeEq`). Never logs passwords or hashes.
+- Password verification: stored hash must be exactly 64 lowercase hex chars of `sha256(password)` (anything else
+  denies), compared in constant time (`subtle::ConstantTimeEq`). Never logs passwords or hashes.
 - Ticks: a gone, disabled or re-hashed row kicks the client. A missing secret kicks everyone. A new `kid` kicks token
-  clients. Kicks use the right function (by username for tokens, by client id for passwords).
+  clients. A database error during a recheck keeps the client on purpose. Kicks use the right function (by username for
+  tokens, by client id for passwords).
 - SQL binds the username and selects only the granted columns.
 - No password, token, secret or hash reaches a log line or an error message that gets logged.
 

@@ -46,7 +46,8 @@ tags
 .DS_Store
 .AppleDouble
 .LSOverride
-Icon[]
+Icon[
+]
 ._*
 .DocumentRevisions-V100
 .fseventsd
@@ -66,8 +67,7 @@ AGENTS.local.md
 CLAUDE.local.md
 .claude/settings.local.json
 
-# The maintainer's private study notes. Never commit.
-docs/mvp/
+# Throwaway experiments
 /scratch/
 
 

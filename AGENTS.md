@@ -1,40 +1,31 @@
 # AGENTS.md
 
-skeeter-net is a Mosquitto 2.0 broker plugin, written in Rust, that lets a web app manage the broker's logins and ACLs. It checks
-password logins against the app's `mosquitto_credentials` table, checks browser token logins (HS256 JWTs) against a
-secret in the app's `mosquitto_token_secrets` table, enforces each login's ACL, and kicks clients the app has revoked.
+skeeter-net is a Mosquitto 2.0 broker plugin, written in Rust, that lets a web app manage the broker's logins and ACLs.
+It checks password logins against the app's `mosquitto_credentials` table and browser tokens (HS256 JWTs) against a
+secret in `mosquitto_token_secrets`, enforces each login's ACL, and kicks clients the app has revoked.
 
-The plugin, its unit tests and its integration tests are built. There's no release yet.
+## Docs are the spec
 
-## This repo will be public
+Read the one that covers your change first. When code and docs disagree, ask which is wrong. When neither answers a
+behavior question, ask. Don't invent behavior.
 
-It's private today and will be open-sourced. Everything committed (code, comments, tests, fixtures, docs, commit
-messages, and these agent files) must be safe to publish. The `public-repo` rule has the details.
+- `docs/how-it-works.md`: every login, ACL and recheck decision, in order.
+- `docs/configuration.md`: the options and their defaults.
+- `docs/table-contract.md` and `docs/tokens-and-acls.md`: **the contract** with the web app. The app implements the
+  other side, so this repo can't change it alone (the `change-contract` skill).
+- `docs/operations.md`: failure behavior, log lines and known limits.
 
-- No personal names, hostnames, domains, server paths, database names, network details or home setup.
-- No names, paths or contents of other repos, private or not, beyond a public link the maintainer has approved.
-- Private context goes in git-ignored `AGENTS.local.md`. Read it when it exists. Never copy from it into a committed
-  file.
-- `docs/mvp/` holds the maintainer's private, git-ignored study notes. The rules, skills and reviewers don't apply
-  inside it. Anything copied from it into a committed file must meet them.
+A change to behavior, an option or a log line updates its doc and `CHANGELOG.md` in the same change.
 
-## The spec
+## Public repo
 
-The design spec isn't in this repo yet. It covers behavior, the shared contract, options, tests and releases. Until a
-public copy lands in `docs/`, `AGENTS.local.md` says where the maintainer keeps it. Read it before any design or code
-change. Without it, ask. Don't work from memory or invent behavior.
-
-The spec's "shared contract" (the table and grants, the ACL rule JSON, the token secret table and `kid`, the token
-header and claims) is also implemented by the issuing app. This repo can't change it alone (the `change-contract`
-skill). `docs/table-contract.md` is the public copy of the tables part.
-
-The repo is `skeeter-net`. The crate and library keep descriptive names, and install scripts depend on them: the crate
-`mosquitto-auth`, the library `libmosquitto_auth.so`, and release assets
-`mosquitto-auth-<version>-ubuntu<release>-<arch>.so` plus `SHA256SUMS`. Renaming any of them is the maintainer's call.
+Everything committed must be safe to publish: no personal details, real deployment facts, secrets, or names of other
+projects. The `public-repo` rule has the list. Private context goes in git-ignored `AGENTS.local.md`. Read it when it
+exists, and never copy from it into a committed file.
 
 ## Commands
 
-Run these in the container (the `container-build` skill).
+Run these in the container (the `container-build` skill). A macOS build proves little.
 
 ```bash
 cargo fmt --check
@@ -42,15 +33,9 @@ cargo clippy --all-targets -- -D warnings
 cargo test                          # unit tests
 cargo test some_test_name           # one test
 cargo build --release --locked
+scripts/check-so.sh <the .so>       # links only glibc, exports only the three mosquitto_plugin_* functions
 tests/integration/run.sh            # integration tests, from the host. Add a test name to run one
 ```
-
-- The `.so` targets Linux. Build and test it in an Ubuntu container with `mosquitto-dev` (the `container-build` skill).
-  A macOS build needs `-C link-arg=-undefined -C link-arg=dynamic_lookup` and proves little.
-- Integration tests run in docker compose against mariadb:11, mysql:8 and postgres:17, with a Mosquitto 2.0 broker
-  that loads the built `.so` (the `integration-tests` skill).
-- After a release build, `readelf -d` must list only glibc libraries and `nm -D --defined-only` must show the three
-  `mosquitto_plugin_*` exports.
 
 ## Working here
 
@@ -59,14 +44,12 @@ tests/integration/run.sh            # integration tests, from the host. Add a te
 - Other sessions may be working in this checkout. Don't run `git stash`, `git checkout .` or `git clean`. Revert only
   the files you changed, by path.
 - Ask before deleting or weakening a test.
-- When the spec doesn't answer a behavior question, ask.
-- Check current docs and feature names for a crate at the version in `Cargo.lock` before using it. The spec's crate
-  notes were written ahead of time.
+- Check a crate's docs at the version in `Cargo.lock` before using it.
 - Read upstream Mosquitto at the targeted version, not from memory (the `upstream-reference` skill).
+- Install scripts depend on these names, so renaming one is the maintainer's call: the crate `mosquitto-auth`, the
+  library `libmosquitto_auth.so`, and the release assets (the `release` rule).
 
 ## Invariants
-
-These hold everywhere. The rules in `.agents/rules/` give the details.
 
 - **Fail closed.** A database error, a missing secret, bad JSON or a panic denies. Only an unknown username with
   `defer_unknown true`, and an ACL check for a client the plugin has no state for, return `MOSQ_ERR_PLUGIN_DEFER`.
@@ -77,8 +60,8 @@ These hold everywhere. The rules in `.agents/rules/` give the details.
 
 ## Agent files
 
-`.agents/` holds the sources: `rules/` (load when you touch matching paths), `skills/` and `agents/`.
-`.claude/rules`, `.claude/skills` and `.claude/agents` are symlinks to those folders.
+`.agents/` holds the sources: `rules/` (load when you touch matching paths), `skills/` and `agents/`. `.claude/rules`,
+`.claude/skills` and `.claude/agents` are symlinks to those folders.
 
 - Skills: `container-build`, `integration-tests`, `upstream-reference`, `add-plugin-option`, `change-contract`,
   `release-check`.

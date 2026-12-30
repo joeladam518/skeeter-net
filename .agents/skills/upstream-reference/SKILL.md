@@ -5,13 +5,12 @@ description: Look up Mosquitto's plugin API, broker functions and auth/ACL behav
 
 # Upstream Mosquitto reference
 
-The plugin targets the Mosquitto that each supported Ubuntu ships: 2.0.18 on 24.04, and whatever 26.04 has. Behavior
+The plugin targets the Mosquitto that each supported Ubuntu ships: 2.0.18 on 24.04 and 2.0.22 on 26.04. Behavior
 differs between versions, so read the source for the version you target.
 
 ## Where to look
 
-Upstream is `github.com/eclipse-mosquitto/mosquitto`. Use the tag matching the broker (`v2.0.18` today). For 26.04,
-check the version in that release's `mosquitto` package first.
+Upstream is `github.com/eclipse-mosquitto/mosquitto`. Use the tag matching the broker: `v2.0.18` or `v2.0.22`.
 
 | File | For |
 |---|---|
@@ -26,8 +25,8 @@ check the version in that release's `mosquitto` package first.
 
 - Fetch the files at the tag, for example
   `https://raw.githubusercontent.com/eclipse-mosquitto/mosquitto/v2.0.18/include/mosquitto_plugin.h`, or read the
-  headers `mosquitto-dev` installed in the build container (`/usr/include/mosquitto*.h`). The container's headers are
+  headers installed in the build container (`/usr/include/mosquitto*.h`). The container's headers are
   what bindgen sees.
 - Quote the lines you relied on, with file and tag, in your report.
-- If the source and the spec disagree, stop and tell the maintainer. Don't silently follow either.
+- `docs/how-it-works.md` lists the broker behavior the plugin relies on. If the source disagrees, tell the maintainer.
 - Behavior the source leaves unclear gets an integration test (the `integration-tests` skill).

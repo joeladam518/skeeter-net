@@ -6,6 +6,6 @@
 pub(crate) enum Decision {
     Allow,
     Deny,
-    /// No opinion: let the next handler decide. Only for the two cases the spec allows.
+    /// No opinion: let the next handler decide. Only for the two cases in docs/how-it-works.md.
     Defer,
 }

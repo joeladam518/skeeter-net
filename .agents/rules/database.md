@@ -21,8 +21,8 @@ paths:
   clear log line.
 - Sync clients, a unix socket, one connection, lazy reconnect after an error, connect and read timeouts of about 2s.
 - Select only the granted columns: `id, username, password, acl, enabled` from the credentials table, `id, secret` from
-  the token secret table. Selecting anything else fails at runtime because the grant is column-level. Use the spec's
-  queries, with the configured table names.
+  the token secret table. Selecting anything else fails at runtime because the grant is column-level.
+  `docs/table-contract.md` lists the queries, so update it when one changes.
 - Read `acl` as text: `CAST(acl AS CHAR)` on MariaDB/MySQL, `acl::text` on PostgreSQL. `enabled` is `tinyint(1)` on
   MariaDB/MySQL and `boolean` on PostgreSQL.
 - Always bind the username as a parameter (`?` or `$1`). Never format it into SQL.
