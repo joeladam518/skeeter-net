@@ -2,7 +2,12 @@
 
 use std::ffi::{CString, c_int};
 
-use super::bindings::{MOSQ_LOG_ERR, MOSQ_LOG_INFO, MOSQ_LOG_WARNING};
+use super::bindings::{MOSQ_LOG_DEBUG, MOSQ_LOG_ERR, MOSQ_LOG_INFO, MOSQ_LOG_WARNING};
+
+/// Log at DEBUG level. The broker shows these only with `log_type debug` or `all`.
+pub(crate) fn debug(msg: &str) {
+    emit(MOSQ_LOG_DEBUG as c_int, msg);
+}
 
 /// Log at INFO level.
 pub(crate) fn info(msg: &str) {

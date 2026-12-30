@@ -19,7 +19,7 @@ Pick a supported release: `ubuntu:24.04` or `ubuntu:26.04`. Build both when touc
 docker run --rm -v "$PWD":/src -w /src ubuntu:24.04 bash -euc '
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
-  apt-get install -y -qq mosquitto-dev clang libclang-dev pkg-config build-essential curl ca-certificates binutils
+  apt-get install -y -qq mosquitto-dev libmosquitto-dev clang libclang-dev pkg-config build-essential curl ca-certificates binutils
   curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
   . "$HOME/.cargo/env"
   rustup component add clippy rustfmt

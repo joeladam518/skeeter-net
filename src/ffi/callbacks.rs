@@ -38,7 +38,7 @@ pub(super) struct Handle {
 }
 
 impl Handle {
-    /// The plugin, or `None` (deny) if a past panic poisoned the lock. Decision D3: deny until restart.
+    /// The plugin, or `None` (deny) if a past panic poisoned the lock. Deny until restart.
     fn lock(&self) -> Option<MutexGuard<'_, Plugin>> {
         match self.plugin.lock() {
             Ok(plugin) => Some(plugin),
@@ -133,6 +133,12 @@ pub(super) unsafe extern "C" fn on_disconnect(_event: c_int, event_data: *mut c_
         let Some(ed) = (unsafe { ed.as_ref() }) else {
             return MOSQ_ERR_UNKNOWN;
         };
+        if ed.client.is_null() {
+            return MOSQ_ERR_UNKNOWN;
+        }
+        // SAFETY: ed.client is the live client this event is about.
+        let id = unsafe { client_id(ed.client) };
+        log::debug(&format!("client {} disconnected", id.as_deref().unwrap_or("(no id)")));
         if let Some(mut plugin) = h.lock() {
             plugin.disconnect(ClientKey(ed.client as usize));
         }

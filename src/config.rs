@@ -25,6 +25,8 @@ pub(crate) struct Config {
     pub token_issuer: String,
     pub token_audience: String,
     pub revalidate_interval: u64,
+    /// Pass an unknown username to the broker's next auth method instead of refusing it. Only for migrating from
+    /// `password_file`, so it's off unless the config says `true`.
     pub defer_unknown: bool,
 }
 

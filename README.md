@@ -70,18 +70,40 @@ plugin_opt_defer_unknown false
 | `db_driver` | `mariadb`, `mysql` or `pgsql`. Required |
 | `db_socket` | The socket file for MariaDB/MySQL, or the socket folder for PostgreSQL (`/var/run/postgresql`). Required |
 | `db_name`, `db_user` | The database and the plugin's own database user. Required |
-| `db_password_file` | A file holding the database password, for MariaDB/MySQL. PostgreSQL uses peer auth instead |
+| `db_password_file` | A file holding the database password, for MariaDB/MySQL. The broker's `mosquitto` user must be able to read it. PostgreSQL uses peer auth instead |
 | `db_credentials_table` | The table of password logins. Default `mosquitto_credentials` |
 | `db_token_secrets_table` | The table holding the token secret. Default `mosquitto_token_secrets` |
 | `token_username_prefix` | Usernames starting with this are token logins. Every other username is a password login |
 | `token_issuer`, `token_audience` | The `iss` and `aud` every token must carry |
 | `revalidate_interval` | How often, in seconds, connected clients are rechecked and the secret is reread |
-| `defer_unknown` | When `true`, an unknown username falls through to the next auth method, such as `password_file`. Meant for migrating to the plugin |
+| `defer_unknown` | Default `false`: an unknown username is refused. `true` passes it to the broker's next auth method, such as `password_file`. Only for [migrating](#migrating-from-password_file) |
 
 A missing required option stops the broker at startup, so a broken config can't run. The other defaults are still
 being settled, so set every option without one listed above.
 
 On reload (`SIGHUP`), the plugin rereads the database password file and checks the token secret right away.
+
+### Migrating from `password_file`
+
+By default, the plugin refuses every username it doesn't know. To move existing logins over a few at a time, turn on
+`defer_unknown` and keep the old files for now:
+
+```
+plugin_opt_defer_unknown true
+password_file /etc/mosquitto/passwd
+acl_file /etc/mosquitto/acl
+```
+
+A username with no row in the credentials table is then checked against `password_file`. A disabled user, a wrong
+password or a database error is still refused, whatever `password_file` says.
+
+- **Old logins need an `acl_file`.** The plugin has no rules for them. Without one they can connect, but can't publish or
+  receive anything.
+- **The token secret must exist first.** While it's missing, the plugin refuses every login, old ones included.
+- **Disable a migrated user, don't delete the row.** A deleted username is unknown again, so an old `password_file` entry
+  would let it back in.
+
+When every login has a row, remove all three lines and restart the broker. A reload doesn't reread plugin options.
 
 ## The contract
 
@@ -137,11 +159,11 @@ The username is the token prefix followed by an id, and the password is the JWT.
 
 ## Building from source
 
-The plugin builds as a `cdylib` against the headers in Mosquitto's `mosquitto-dev` package. Build it on the Ubuntu
-release you'll run it on:
+The plugin builds as a `cdylib` against the headers in the `mosquitto-dev` and `libmosquitto-dev` packages. Build it
+on the Ubuntu release you'll run it on:
 
 ```bash
-sudo apt install mosquitto-dev clang libclang-dev pkg-config build-essential
+sudo apt install mosquitto-dev libmosquitto-dev clang libclang-dev pkg-config build-essential
 cargo build --release --locked
 sudo install -D -m 0644 target/release/libmosquitto_auth.so /usr/local/lib/mosquitto/libmosquitto_auth.so
 ```

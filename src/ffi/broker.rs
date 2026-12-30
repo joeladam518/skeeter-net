@@ -60,13 +60,15 @@ pub(super) fn kick(k: &Kick) {
     }
 }
 
-/// Stand-ins for the broker's two kick functions. The real ones exist only inside a running broker,
-/// so in the test binary the linker resolves `kick`'s calls to these.
+/// Stand-ins for the broker functions the unit tests reach. The real ones exist only inside a running broker,
+/// so in the test binary the linker resolves our calls to these.
 #[cfg(test)]
 pub(super) mod fake {
     use std::cell::{Cell, RefCell};
     use std::ffi::{c_char, c_int};
+    use std::ptr;
 
+    use super::super::bindings::mosquitto;
     use super::super::cstr::opt_str;
     use crate::plugin::Kick;
 
@@ -114,6 +116,12 @@ pub(super) mod fake {
     unsafe fn copy(s: *const c_char) -> String {
         // SAFETY: the caller's promise.
         unsafe { opt_str(s) }.unwrap_or("<null>").to_owned()
+    }
+
+    /// No id. Tests use made-up client pointers, so this never reads through `_client`.
+    #[unsafe(no_mangle)]
+    extern "C" fn mosquitto_client_id(_client: *const mosquitto) -> *const c_char {
+        ptr::null()
     }
 
     #[unsafe(no_mangle)]
