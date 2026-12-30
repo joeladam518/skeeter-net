@@ -41,7 +41,7 @@ struct ClientState {
 }
 
 /// Something the broker must do after we've released our lock.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Kick {
     ClientId(String),
     Username(String),
@@ -183,6 +183,105 @@ impl Plugin {
         self.clients.remove(&key);
     }
 
+    /// Called on every MOSQ_EVT_TICK. Does real work once per `revalidate_interval`.
+    pub(crate) fn tick(&mut self) -> Vec<Kick> {
+        let now = self.clock.now();
+        if let Some(last) = self.last_revalidate
+            && now < last + self.config.revalidate_interval
+        {
+            return Vec::new();
+        }
+        self.last_revalidate = Some(now);
+
+        let mut kicks = self.refresh_secret();
+        if self.secret.is_some() {
+            kicks.extend(self.revalidate_passwords());
+        }
+        // Two tabs of one user give the same kick twice. Sorting puts duplicates next to each other.
+        kicks.sort();
+        kicks.dedup();
+        kicks
+    }
+
+    /// Step 1 of a tick: reread the secret's row and react to a change.
+    fn refresh_secret(&mut self) -> Vec<Kick> {
+        let read = self.store.token_secret();
+        if let Err(e) = &read {
+            log::warning(&format!("can't read the token secret, keeping the current one: {e}"));
+        }
+        // A failed read keeps the current secret, so nothing below sees a change.
+        let new = secret::after_read(self.secret.clone(), read);
+        let mut kicks = Vec::new();
+        match (&self.secret, &new) {
+            (Some(_), None) => {
+                log::error("token secret missing; kicking every client and denying everything");
+                kicks = self.revoke(|_| true, |c| Kick::ClientId(c.client_id.clone()));
+            }
+            (None, Some(s)) => {
+                log::info(&format!("token secret present (kid {})", s.kid()));
+            }
+            (Some(old), Some(s)) if old.kid() != s.kid() => {
+                log::info(&format!(
+                    "token secret rotated (kid {} to {}); kicking token clients",
+                    old.kid(),
+                    s.kid()
+                ));
+                kicks = self.revoke(
+                    |c| matches!(c.kind, Kind::Token { .. }),
+                    |c| Kick::Username(c.username.clone()),
+                );
+            }
+            _ => {}
+        }
+        self.secret = new;
+        kicks
+    }
+
+    /// Step 2 of a tick: look up every connected password client's row again.
+    fn revalidate_passwords(&mut self) -> Vec<Kick> {
+        let mut kicks = Vec::new();
+        for client in self.clients.values_mut() {
+            let Kind::Password {
+                credential_id,
+                password_hash,
+            } = &client.kind
+            else {
+                continue;
+            };
+            if client.revoked {
+                continue;
+            }
+            match self.store.find_credential(&client.username) {
+                Ok(Some(row)) if row.enabled && row.id == *credential_id && row.password_hash == *password_hash => {
+                    client.acl = parse_acl(&client.username, row.acl_json.as_deref());
+                }
+                Ok(_) => {
+                    log::info(&format!(
+                        "credential {} was removed, disabled or changed; kicking",
+                        client.username
+                    ));
+                    client.revoked = true;
+                    kicks.push(Kick::ClientId(client.client_id.clone()));
+                }
+                Err(e) => {
+                    // Decision D10: keep the client on a database error, and retry next tick.
+                    log::warning(&format!("couldn't recheck {}: {e}", client.username));
+                }
+            }
+        }
+        kicks
+    }
+
+    /// Mark every client `which` picks as revoked, and say how to kick each one.
+    fn revoke(&mut self, which: impl Fn(&ClientState) -> bool, kick: impl Fn(&ClientState) -> Kick) -> Vec<Kick> {
+        let mut kicks = Vec::new();
+        for client in self.clients.values_mut().filter(|c| which(c)) {
+            client.revoked = true;
+            kicks.push(kick(client));
+        }
+        kicks
+    }
+
     fn remember(&mut self, key: ClientKey, client_id: &str, username: &str, acl: Acl, kind: Kind) {
         let state = ClientState {
             username: username.to_string(),
@@ -266,6 +365,21 @@ mod tests {
     }
 
     const BRIDGE_ACL: &str = r#"[{"pattern":"to/home/#","access":"read"},{"pattern":"home/#","access":"write"}]"#;
+
+    /// FAKE: a second made-up secret, so tests can rotate.
+    const OTHER_SECRET: &str = "another-fake-secret-only-for-unit-tests-1111";
+
+    fn log_in_bridge(w: &mut World) {
+        w.store.insert("bridge", row(1, "pw", BRIDGE_ACL, true));
+        let logged_in = w.plugin.basic_auth(login(1, "bridge", "pw"));
+        assert_eq!(logged_in, Decision::Allow);
+    }
+
+    /// Change the bridge's row in the fake database, as the web app would.
+    fn edit_bridge_row(w: &World, change: impl FnOnce(&mut CredentialRow)) {
+        let mut rows = w.store.rows.borrow_mut();
+        change(rows.get_mut("bridge").unwrap());
+    }
 
     /// Client 1's answer for `op` on `topic`.
     fn check(w: &World, op: Op, topic: &str) -> Decision {
@@ -491,5 +605,169 @@ mod tests {
         let mut w = world(&[]);
         w.plugin.disconnect(ClientKey(9));
         assert_eq!(w.plugin.client_count(), 0);
+    }
+
+    #[test]
+    fn the_tick_works_at_once_then_once_per_interval() {
+        let mut w = world(&[]);
+        log_in_bridge(&mut w);
+        assert_eq!(*w.store.lookups.borrow(), 1);
+
+        w.plugin.tick();
+        assert_eq!(*w.store.lookups.borrow(), 2);
+
+        w.clock.advance(30);
+        w.plugin.tick();
+        assert_eq!(*w.store.lookups.borrow(), 2);
+
+        w.clock.advance(30);
+        w.plugin.tick();
+        assert_eq!(*w.store.lookups.borrow(), 3);
+    }
+
+    #[test]
+    fn disabling_a_row_kicks_by_client_id() {
+        let mut w = world(&[]);
+        log_in_bridge(&mut w);
+
+        edit_bridge_row(&w, |row| row.enabled = false);
+
+        assert_eq!(w.plugin.tick(), vec![Kick::ClientId("cid".into())]);
+        assert_eq!(check(&w, Op::Write, "home/temp"), Decision::Deny);
+    }
+
+    #[test]
+    fn a_deleted_row_or_new_password_kicks() {
+        let mut deleted = world(&[]);
+        log_in_bridge(&mut deleted);
+        deleted.store.rows.borrow_mut().remove("bridge");
+        assert_eq!(deleted.plugin.tick(), vec![Kick::ClientId("cid".into())]);
+
+        let mut renewed = world(&[]);
+        log_in_bridge(&mut renewed);
+        let new_hash = crate::password::tests::hash("new-pw");
+        edit_bridge_row(&renewed, |row| row.password_hash = new_hash);
+        assert_eq!(renewed.plugin.tick(), vec![Kick::ClientId("cid".into())]);
+    }
+
+    #[test]
+    fn a_changed_acl_applies_on_the_next_tick() {
+        let mut w = world(&[]);
+        log_in_bridge(&mut w);
+        assert_eq!(check(&w, Op::Read, "home/temp"), Decision::Deny);
+
+        let read_only = r#"[{"pattern":"home/#","access":"read"}]"#;
+        edit_bridge_row(&w, |row| row.acl_json = Some(read_only.into()));
+
+        assert_eq!(w.plugin.tick(), vec![]);
+        assert_eq!(check(&w, Op::Read, "home/temp"), Decision::Allow);
+        assert_eq!(check(&w, Op::Write, "home/temp"), Decision::Deny);
+    }
+
+    #[test]
+    fn rotating_the_secret_kicks_token_clients_once_by_username() {
+        let mut w = world(&[]);
+        log_in_bridge(&mut w);
+        let t = good_token("web-42", now() + 3600);
+        assert_eq!(w.plugin.basic_auth(login(2, "web-42", &t)), Decision::Allow);
+        assert_eq!(w.plugin.basic_auth(login(3, "web-42", &t)), Decision::Allow);
+
+        *w.store.secret.borrow_mut() = Some(OTHER_SECRET.to_string());
+
+        assert_eq!(w.plugin.tick(), vec![Kick::Username("web-42".into())]);
+        assert_eq!(w.plugin.basic_auth(login(4, "web-42", &t)), Decision::Deny);
+        assert_eq!(check(&w, Op::Write, "home/temp"), Decision::Allow);
+    }
+
+    #[test]
+    fn losing_the_secret_kicks_everyone_and_denies_everything() {
+        let mut w = world(&[]);
+        log_in_bridge(&mut w);
+        let t = good_token("web-42", now() + 3600);
+        let browser = Login {
+            key: ClientKey(2),
+            client_id: "browser",
+            username: Some("web-42"),
+            password: Some(&t),
+        };
+        assert_eq!(w.plugin.basic_auth(browser), Decision::Allow);
+
+        *w.store.secret.borrow_mut() = None;
+
+        let kicks = w.plugin.tick();
+        let browser_kick = Kick::ClientId("browser".into());
+        let bridge_kick = Kick::ClientId("cid".into());
+        assert_eq!(kicks, vec![browser_kick, bridge_kick]);
+        assert_eq!(check(&w, Op::Write, "home/temp"), Decision::Deny);
+        let again = w.plugin.basic_auth(login(3, "bridge", "pw"));
+        assert_eq!(again, Decision::Deny);
+    }
+
+    #[test]
+    fn the_secret_coming_back_lets_logins_in_again() {
+        let mut w = world(&[]);
+        w.store.insert("bridge", row(1, "pw", BRIDGE_ACL, true));
+        let saved = w.store.secret.borrow_mut().take();
+        w.plugin.tick();
+        let without = w.plugin.basic_auth(login(1, "bridge", "pw"));
+        assert_eq!(without, Decision::Deny);
+
+        *w.store.secret.borrow_mut() = saved;
+        w.clock.advance(60);
+        assert_eq!(w.plugin.tick(), vec![]);
+        let with = w.plugin.basic_auth(login(1, "bridge", "pw"));
+        assert_eq!(with, Decision::Allow);
+    }
+
+    #[test]
+    fn a_database_error_on_tick_keeps_the_client() {
+        let mut w = world(&[]);
+        log_in_bridge(&mut w);
+
+        *w.store.fail.borrow_mut() = true;
+
+        assert_eq!(w.plugin.tick(), vec![]);
+        assert_eq!(check(&w, Op::Write, "home/temp"), Decision::Allow);
+    }
+
+    #[test]
+    fn an_empty_secret_is_a_missing_secret() {
+        let mut w = world(&[]);
+        log_in_bridge(&mut w);
+        *w.store.secret.borrow_mut() = Some("  \n".to_string());
+        assert_eq!(w.plugin.tick(), vec![Kick::ClientId("cid".into())]);
+        assert!(w.plugin.secret.is_none());
+    }
+
+    #[test]
+    fn a_database_error_keeps_the_secret_in_memory() {
+        let mut w = world(&[]);
+        let t = good_token("web-42", now() + 3600);
+        assert_eq!(w.plugin.basic_auth(login(1, "web-42", &t)), Decision::Allow);
+
+        *w.store.fail.borrow_mut() = true;
+
+        assert_eq!(w.plugin.tick(), vec![]);
+        assert!(w.plugin.secret.is_some());
+        assert_eq!(w.plugin.basic_auth(login(2, "web-42", &t)), Decision::Allow);
+    }
+
+    #[test]
+    fn a_database_error_at_startup_means_no_secret_until_a_read_works() {
+        let store = FakeStore::default();
+        *store.secret.borrow_mut() = Some(TEST_SECRET.to_string());
+        *store.fail.borrow_mut() = true;
+        let mut plugin = Plugin::new(
+            Config::from_pairs(minimal()).unwrap(),
+            Box::new(store.clone()),
+            Box::new(RustMatcher),
+            Box::new(FakeClock::at(now())),
+        );
+        let t = good_token("web-42", now() + 3600);
+        assert_eq!(plugin.basic_auth(login(1, "web-42", &t)), Decision::Deny);
+
+        *store.fail.borrow_mut() = false;
+        assert_eq!(plugin.tick(), vec![]);
+        assert_eq!(plugin.basic_auth(login(1, "web-42", &t)), Decision::Allow);
     }
 }
