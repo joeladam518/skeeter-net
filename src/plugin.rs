@@ -9,7 +9,7 @@ use crate::decision::Decision;
 use crate::ffi::log;
 use crate::password;
 use crate::secret::{self, Secret};
-use crate::store::CredentialStore;
+use crate::store::{CredentialStore, StoreError};
 use crate::token::{self, LEEWAY};
 
 /// Which connection. The broker's `struct mosquitto *`, as a number. Never the client id.
@@ -264,8 +264,13 @@ impl Plugin {
                     kicks.push(Kick::ClientId(client.client_id.clone()));
                 }
                 Err(e) => {
-                    // Decision D10: keep the client on a database error, and retry next tick.
+                    // Keep every client on a database error, and retry at the next recheck.
                     log::warning(&format!("couldn't recheck {}: {e}", client.username));
+                    // A stuck database would block the broker for one more timeout per client, so stop here.
+                    // A bad row came from a working database, so the clients after it still get their check.
+                    if !matches!(e, StoreError::BadRow(_)) {
+                        break;
+                    }
                 }
             }
         }
@@ -727,6 +732,51 @@ mod tests {
         *w.store.fail.borrow_mut() = true;
 
         assert_eq!(w.plugin.tick(), vec![]);
+        assert_eq!(check(&w, Op::Write, "home/temp"), Decision::Allow);
+    }
+
+    /// Each failed lookup can block the broker for a full timeout, so a tick makes only one.
+    #[test]
+    fn a_database_error_stops_the_recheck_until_the_next_interval() {
+        let mut w = world(&[]);
+        log_in_bridge(&mut w);
+        assert_eq!(w.plugin.basic_auth(login(2, "bridge", "pw")), Decision::Allow);
+        assert_eq!(w.plugin.basic_auth(login(3, "bridge", "pw")), Decision::Allow);
+        assert_eq!(*w.store.lookups.borrow(), 3);
+
+        *w.store.fail.borrow_mut() = true;
+        assert_eq!(w.plugin.tick(), vec![]);
+        assert_eq!(*w.store.lookups.borrow(), 4);
+        assert_eq!(w.plugin.client_count(), 3);
+
+        *w.store.fail.borrow_mut() = false;
+        w.clock.advance(60);
+        assert_eq!(w.plugin.tick(), vec![]);
+        assert_eq!(*w.store.lookups.borrow(), 7);
+    }
+
+    /// If a bad row stopped the recheck, a revoked client after it would stay connected.
+    #[test]
+    fn a_bad_row_keeps_its_client_and_the_rest_are_still_checked() {
+        let mut w = world(&[]);
+        for (key, username) in [(1, "bad-1"), (2, "bad-2"), (3, "bad-3"), (4, "revoked")] {
+            w.store.insert(username, row(key as i64, "pw", BRIDGE_ACL, true));
+            let client = Login {
+                client_id: username,
+                ..login(key, username, "pw")
+            };
+            assert_eq!(w.plugin.basic_auth(client), Decision::Allow);
+        }
+        for username in ["bad-1", "bad-2", "bad-3"] {
+            w.store.bad_rows.borrow_mut().insert(username.to_string());
+        }
+        w.store.rows.borrow_mut().get_mut("revoked").unwrap().enabled = false;
+        *w.store.lookups.borrow_mut() = 0;
+
+        assert_eq!(w.plugin.tick(), vec![Kick::ClientId("revoked".into())]);
+
+        // The map's order is random. All four lookups prove that no bad row stopped the loop.
+        assert_eq!(*w.store.lookups.borrow(), 4);
         assert_eq!(check(&w, Op::Write, "home/temp"), Decision::Allow);
     }
 

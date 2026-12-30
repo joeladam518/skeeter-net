@@ -1,7 +1,7 @@
 //! An in-memory store for unit tests.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use super::{CredentialRow, CredentialStore, StoreError};
@@ -11,6 +11,8 @@ use super::{CredentialRow, CredentialStore, StoreError};
 pub(crate) struct FakeStore {
     pub rows: Rc<RefCell<HashMap<String, CredentialRow>>>,
     pub fail: Rc<RefCell<bool>>,
+    /// Usernames whose row can't be read, while the database itself still works.
+    pub bad_rows: Rc<RefCell<HashSet<String>>>,
     pub lookups: Rc<RefCell<u32>>,
     /// The `mosquitto_token_secrets` row. `fail` makes reading it fail too.
     pub secret: Rc<RefCell<Option<String>>>,
@@ -27,6 +29,9 @@ impl CredentialStore for FakeStore {
         *self.lookups.borrow_mut() += 1;
         if *self.fail.borrow() {
             return Err(StoreError::Query("fake failure".into()));
+        }
+        if self.bad_rows.borrow().contains(username) {
+            return Err(StoreError::BadRow("fake bad row".into()));
         }
         Ok(self.rows.borrow().get(username).cloned())
     }

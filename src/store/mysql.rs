@@ -75,7 +75,7 @@ impl CredentialStore for MySqlStore {
         };
         // A conversion error quotes the row, hash included, so it gets a fixed text.
         let (id, password_hash, acl_json, enabled) = from_row_opt::<(i64, String, Option<String>, bool)>(row)
-            .map_err(|_| StoreError::Query("the row's columns have unexpected types".into()))?;
+            .map_err(|_| StoreError::BadRow("the row's columns have unexpected types".into()))?;
         Ok(Some(CredentialRow {
             id,
             password_hash,
@@ -98,7 +98,7 @@ impl CredentialStore for MySqlStore {
         };
         // A conversion error would quote the secret, so it gets a fixed text.
         let secret = from_row_opt::<String>(row)
-            .map_err(|_| StoreError::Query("the secret column has an unexpected type".into()))?;
+            .map_err(|_| StoreError::BadRow("the secret column has an unexpected type".into()))?;
         Ok(Some(secret))
     }
 

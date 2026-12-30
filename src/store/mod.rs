@@ -34,6 +34,9 @@ pub(crate) enum StoreError {
     Connect(String),
     #[error("database query failed: {0}")]
     Query(String),
+    /// The database answered, but a column couldn't be read. Only this row is bad, so other lookups can still work.
+    #[error("unreadable database row: {0}")]
+    BadRow(String),
 }
 
 pub(crate) trait CredentialStore {

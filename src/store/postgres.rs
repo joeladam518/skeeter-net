@@ -91,7 +91,7 @@ impl CredentialStore for PgStore {
         };
         to_credential(&row)
             .map(Some)
-            .map_err(|e| StoreError::Query(describe(&e)))
+            .map_err(|e| StoreError::BadRow(describe(&e)))
     }
 
     fn token_secret(&mut self) -> Result<Option<String>, StoreError> {
@@ -108,6 +108,6 @@ impl CredentialStore for PgStore {
         };
         // A type error names the column, never its value; a NULL secret becomes `Ok(None)` (fail closed).
         row.try_get::<_, Option<String>>("secret")
-            .map_err(|e| StoreError::Query(describe(&e)))
+            .map_err(|e| StoreError::BadRow(describe(&e)))
     }
 }
