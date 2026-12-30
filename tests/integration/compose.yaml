@@ -1,0 +1,139 @@
+# Integration test stack: three databases, six brokers that load the built plugin, and a runner.
+# Every name, password and secret here is a fake, throwaway test value.
+name: skeeter-it
+
+x-broker: &broker
+  image: skeeter-dev
+  command: ["mosquitto", "-c", "/cfg/broker.conf"]
+  depends_on:
+    init:
+      condition: service_completed_successfully
+
+x-plugin: &plugin ../../target/linux/release/libmosquitto_auth.so:/usr/local/lib/mosquitto/libmosquitto_auth.so:ro
+
+# The database healthchecks use TCP: the images' temporary setup servers listen only on the socket.
+services:
+  # One-shot: opens the log folder to the brokers. The first token secret is in each database's seed.
+  init:
+    image: skeeter-dev
+    command: ["sh", "-c", "chmod 777 /logs"]
+    volumes:
+      - logs:/logs
+
+  mariadb:
+    image: mariadb:11
+    environment:
+      MARIADB_ROOT_PASSWORD: fake-root-password
+      MARIADB_DATABASE: app_db
+    volumes:
+      - ./seed/mariadb.sql:/docker-entrypoint-initdb.d/seed.sql:ro
+      - mariadb-sock:/run/mysqld
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      retries: 60
+
+  mysql:
+    image: mysql:8
+    environment:
+      MYSQL_ROOT_PASSWORD: fake-root-password
+      MYSQL_DATABASE: app_db
+    volumes:
+      - ./seed/mysql.sql:/docker-entrypoint-initdb.d/seed.sql:ro
+      - mysql-sock:/var/run/mysqld
+    healthcheck:
+      test: ["CMD", "mysql", "-h127.0.0.1", "-uroot", "-pfake-root-password", "-e", "SELECT 1 FROM app_db.mosquitto_credentials LIMIT 1"]
+      interval: 2s
+      retries: 60
+
+  postgres:
+    build:
+      context: .
+      dockerfile: postgres.Dockerfile
+    environment:
+      POSTGRES_PASSWORD: fake-root-password
+      POSTGRES_DB: app_db
+      POSTGRES_INITDB_ARGS: --auth-local=peer
+    volumes:
+      - ./seed/postgres.sql:/docker-entrypoint-initdb.d/seed.sql:ro
+      - pg-sock:/var/run/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "app_db"]
+      interval: 2s
+      retries: 60
+
+  broker-mariadb:
+    <<: *broker
+    volumes:
+      - *plugin
+      - ./conf/broker-mariadb.conf:/cfg/broker.conf:ro
+      - ./db_password:/cfg/db_password:ro
+      - mariadb-sock:/run/mysqld
+      - logs:/logs
+
+  broker-mariadb-defer:
+    <<: *broker
+    volumes:
+      - *plugin
+      - ./conf/broker-mariadb-defer.conf:/cfg/broker.conf:ro
+      - ./db_password:/cfg/db_password:ro
+      - ./passwd:/cfg/passwd:ro
+      - mariadb-sock:/run/mysqld
+      - logs:/logs
+
+  broker-mysql:
+    <<: *broker
+    volumes:
+      - *plugin
+      - ./conf/broker-mysql.conf:/cfg/broker.conf:ro
+      - ./db_password:/cfg/db_password:ro
+      - mysql-sock:/run/mysqld
+      - logs:/logs
+
+  broker-mysql-defer:
+    <<: *broker
+    volumes:
+      - *plugin
+      - ./conf/broker-mysql-defer.conf:/cfg/broker.conf:ro
+      - ./db_password:/cfg/db_password:ro
+      - ./passwd:/cfg/passwd:ro
+      - mysql-sock:/run/mysqld
+      - logs:/logs
+
+  broker-pgsql:
+    <<: *broker
+    volumes:
+      - *plugin
+      - ./conf/broker-pgsql.conf:/cfg/broker.conf:ro
+      - pg-sock:/run/postgresql
+      - logs:/logs
+
+  broker-pgsql-defer:
+    <<: *broker
+    volumes:
+      - *plugin
+      - ./conf/broker-pgsql-defer.conf:/cfg/broker.conf:ro
+      - ./passwd:/cfg/passwd:ro
+      - pg-sock:/run/postgresql
+      - logs:/logs
+
+  # Runs the tests. Only starts when asked: docker compose run --rm runner
+  runner:
+    image: skeeter-dev
+    profiles: [test]
+    working_dir: /work
+    command: ["cargo", "test", "--test", "integration", "--", "--ignored", "--test-threads=1"]
+    volumes:
+      - ../..:/work
+      - skeeter-cargo:/root/.cargo/registry
+      - mariadb-sock:/sockets/mariadb
+      - mysql-sock:/sockets/mysql
+      - logs:/logs
+
+volumes:
+  mariadb-sock:
+  mysql-sock:
+  pg-sock:
+  logs:
+  skeeter-cargo:
+    external: true
