@@ -50,4 +50,4 @@ commands you can copy. In short:
 
 ## License
 
-Not chosen yet.
+[MIT](LICENSE)

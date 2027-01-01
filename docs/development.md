@@ -45,6 +45,12 @@ scripts/check-so.sh target/linux/release/libmosquitto_auth.so
 `cargo test` runs the unit tests, which need no broker or database. `check-so.sh` checks that the library links only
 glibc and exports only the plugin's three functions.
 
+## Pull requests
+
+GitHub runs the format check, clippy and the unit tests on Ubuntu 24.04 and 26.04 when a pull request opens, gets a
+push, or is marked ready for review. Drafts are skipped. It doesn't run the integration tests, so run those yourself
+after changing how logins, ACLs, rechecks or the database work.
+
 ## Integration tests
 
 These run the built plugin in a real Mosquitto broker, against MariaDB, MySQL and PostgreSQL. Run them on the host, from
